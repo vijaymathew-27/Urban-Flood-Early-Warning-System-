@@ -1,0 +1,128 @@
+# =============================================================================
+# Flood Risk & Automatic Threat Detection Engine - Configuration
+# =============================================================================
+# All weights, thresholds and message templates used by the risk engine live
+# here. The engine falls back to identical built-in defaults if this file is
+# removed, renamed or malformed.
+#
+# NOTE: These values are heuristic defaults for an academic early-warning
+# prototype. They are NOT scientifically validated flood-prediction
+# parameters. Calibration against local hydrological data is required before
+# any operational use.
+
+# Top-level disclaimer attached to every structured assessment result.
+disclaimer: >-
+  Heuristic risk estimate from an academic early-warning prototype.
+  Not a scientifically validated flood prediction.
+
+# -----------------------------------------------------------------------------
+# Multi-factor weighted scoring model.
+# Each factor is normalized to 0-100 by dividing by its reference value:
+#   rainfall_intensity   : current rainfall (mm/h); 50 mm/h -> factor 100
+#   rainfall_accumulation: 3-hour accumulation (mm);  100 mm  -> factor 100
+#   water_level          : (level / danger mark);     ratio 1.0 -> factor 100
+#   rise_rate            : rate of rise (cm/h);       30 cm/h   -> factor 100
+#   vulnerability        : static index (1-10);       10        -> factor 100
+# Weights should sum to 1.0 (not enforced, but recommended for interpretable
+# 0-100 scores). 'contributing_min' is the normalized factor score above
+# which the factor is listed in contributing_factors.
+# -----------------------------------------------------------------------------
+risk_factors:
+  rainfall_intensity:
+    weight: 0.25
+    reference: 50.0
+    contributing_min: 50.0
+  rainfall_accumulation:
+    weight: 0.20
+    reference: 100.0
+    contributing_min: 50.0
+  water_level:
+    weight: 0.30
+    reference: 1.0
+    contributing_min: 50.0
+  rise_rate:
+    weight: 0.15
+    reference: 30.0
+    contributing_min: 50.0
+  vulnerability:
+    weight: 0.10
+    reference: 10.0
+    contributing_min: 70.0   # only flag locations that are genuinely high-risk (>= 7/10)
+
+# -----------------------------------------------------------------------------
+# Risk level classification cutoffs on the composite 0-100 score.
+#   score >= critical_min -> CRITICAL
+#   score >= high_min     -> HIGH
+#   score >= moderate_min -> MODERATE
+#   otherwise             -> LOW
+# -----------------------------------------------------------------------------
+classification:
+  moderate_min: 35.0
+  high_min: 60.0
+  critical_min: 80.0
+
+# -----------------------------------------------------------------------------
+# Confidence / data-quality policy.
+# Confidence reflects how much evidence the assessment is based on (telemetry
+# completeness, ML agreement), NOT prediction accuracy.
+# -----------------------------------------------------------------------------
+data_quality:
+  complete_confidence: 0.85       # all four telemetry inputs present
+  partial_confidence: 0.65        # one telemetry input missing
+  minimal_confidence: 0.40        # two telemetry inputs missing
+  insufficient_confidence: 0.10   # three or four telemetry inputs missing
+  ml_escalation_min_confidence: 0.85  # ML may raise the level only above this confidence
+  ml_agreement_bonus: 0.05        # added when ML agrees with the rule-based level
+  max_confidence: 0.95            # prototype cap; keep below 1.0
+
+# -----------------------------------------------------------------------------
+# Automatic threat-detection rules (evaluated in priority order).
+#   1. WATER_LEVEL_EXCEEDED     : level >= danger mark                 -> CRITICAL
+#   2. RAPID_SURGE_DETECTED     : rise >= rapid_surge_cm_h AND
+#                                 level >= rapid_surge_warning_fraction
+#                                 * warning mark                        -> HIGH
+#   3. CLOUDBURST_VULNERABILITY : rain >= cloudburst_rainfall_mm_h AND
+#                                 vulnerability >= cloudburst_min_vulnerability -> HIGH
+#   4. COMPOUND_RISK_SPIKE      : risk_score >= compound_risk_min      -> CRITICAL
+# De-escalation: level < deescalation_warning_fraction * warning mark AND
+# rise rate <= 0.
+# -----------------------------------------------------------------------------
+threat_detection:
+  rapid_surge_cm_h: 15.0
+  rapid_surge_warning_fraction: 0.7
+  cloudburst_rainfall_mm_h: 30.0
+  cloudburst_min_vulnerability: 7.0
+  compound_risk_min: 80.0
+  deescalation_warning_fraction: 0.9
+  min_alert_severity: HIGH        # threats below this severity do not raise alerts
+
+# -----------------------------------------------------------------------------
+# Recommended response actions per risk level.
+# -----------------------------------------------------------------------------
+recommended_actions:
+  LOW: "No immediate action required. Continue routine monitoring."
+  MODERATE: "Advise operators to monitor the location and verify that drainage systems are operating normally."
+  HIGH: "Monitor the location closely and prepare precautionary measures."
+  CRITICAL: "IMMEDIATE RESPONSE: restrict access to the location, redirect traffic, activate stormwater pumps, and notify emergency services."
+
+# -----------------------------------------------------------------------------
+# Base explanation per risk level. The engine appends primary drivers,
+# missing-input notes and weather context to this template.
+# -----------------------------------------------------------------------------
+explanations:
+  LOW: "Current environmental conditions are within normal limits and no significant flood threat indicators were observed."
+  MODERATE: "Rainfall or water levels are elevated but remain below danger thresholds; conditions indicate a developing flood risk that warrants attention."
+  HIGH: "Current environmental conditions indicate an elevated flood threat."
+  CRITICAL: "Multiple danger indicators have been breached simultaneously, indicating an immediate and severe flood threat."
+
+# -----------------------------------------------------------------------------
+# Templates for contributing-factor bullets. Placeholders:
+#   {observed} - raw observed value, {percent} - normalized 0-100 factor score
+# -----------------------------------------------------------------------------
+contributing_factor_labels:
+  rainfall_intensity: "Heavy rainfall ({observed:.1f} mm/h)"
+  rainfall_accumulation: "High accumulated rainfall ({observed:.1f} mm over the last 3h)"
+  water_level: "Water level at {percent:.0f}% of the danger mark"
+  rise_rate: "Water level rising rapidly (+{observed:.1f} cm/h)"
+  vulnerability: "Highly flood-vulnerable location (vulnerability index {observed:.1f}/10)"
+  ml_escalation: "ML model escalated risk to {level} with {confidence_pct:.0f}% confidence"

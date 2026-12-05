@@ -1,0 +1,32 @@
+{
+  "algorithm": "RandomForestClassifier (100 estimators, max_depth=12)",
+  "training_samples": 2400,
+  "test_samples": 600,
+  "test_accuracy": 0.9983,
+  "feature_importances": {
+    "rainfall_rate_mm_h": 0.1589,
+    "cumulative_3h_mm": 0.2038,
+    "water_level_cm": 0.0609,
+    "water_level_ratio": 0.2505,
+    "rate_of_rise_cm_h": 0.0998,
+    "vulnerability_index": 0.0038,
+    "drainage_capacity_score": 0.0119,
+    "surge_intensity_interaction": 0.2105
+  },
+  "feature_names": [
+    "rainfall_rate_mm_h",
+    "cumulative_3h_mm",
+    "water_level_cm",
+    "water_level_ratio",
+    "rate_of_rise_cm_h",
+    "vulnerability_index",
+    "drainage_capacity_score",
+    "surge_intensity_interaction"
+  ],
+  "classes": [
+    "CRITICAL",
+    "HIGH",
+    "LOW",
+    "MODERATE"
+  ]
+}
