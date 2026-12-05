@@ -148,7 +148,7 @@ export default function RiskMapPage({
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
             <Compass size={17} style={{ color: 'var(--color-primary-light)' }} />
-            <span style={{ fontWeight: '700', fontSize: '0.85rem', color: '#fff' }}>
+            <span style={{ fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
               Bengaluru Flood Risk Visualization
             </span>
           </div>
@@ -200,9 +200,9 @@ export default function RiskMapPage({
                 gap: '0.35rem',
                 padding: '0.35rem 0.7rem',
                 fontSize: '0.75rem',
-                background: 'rgba(239, 68, 68, 0.15)',
-                borderColor: 'rgba(239, 68, 68, 0.4)',
-                color: '#fca5a5',
+                background: 'var(--risk-critical-bg)',
+                borderColor: 'rgba(239, 68, 68, 0.45)',
+                color: 'var(--risk-critical)',
               }}
             >
               <X size={13} />
@@ -394,13 +394,13 @@ export default function RiskMapPage({
                   <div className="info-panel-weather-summary">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Weather Observation:</span>
-                      <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#cbd5e1' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
                         {locWeather?.current?.condition || currentLoc?.current_weather_condition || 'Light rain'}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      <span>Temp: <strong style={{ color: '#fff' }}>{locWeather?.current?.temperature || currentLoc?.current_temperature_c || 24.0}°C</strong></span>
-                      <span>Wind: <strong style={{ color: '#fff' }}>{locWeather?.current?.windSpeed || 15.0} km/h</strong></span>
+                      <span>Temp: <strong style={{ color: 'var(--text-primary)' }}>{locWeather?.current?.temperature || currentLoc?.current_temperature_c || 24.0}°C</strong></span>
+                      <span>Wind: <strong style={{ color: 'var(--text-primary)' }}>{locWeather?.current?.windSpeed || 15.0} km/h</strong></span>
                     </div>
                   </div>
 
@@ -408,7 +408,7 @@ export default function RiskMapPage({
                   <div className="info-panel-updated-row">
                     <Clock size={12} style={{ color: 'var(--text-muted)' }} />
                     <span>
-                      Last updated: <strong id="info-panel-updated" style={{ color: '#cbd5e1' }}>{stationUpdatedDisplay}</strong>
+                      Last updated: <strong id="info-panel-updated" style={{ color: 'var(--text-secondary)' }}>{stationUpdatedDisplay}</strong>
                     </span>
                   </div>
 
@@ -516,8 +516,8 @@ export default function RiskMapPage({
                   {/* Active Automatic Threats */}
                   <div
                     style={{
-                      background: 'rgba(15, 23, 42, 0.6)',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      background: 'var(--glass-bg-subtle)',
+                      border: '1px solid var(--border-subtle)',
                       borderRadius: '6px',
                       padding: '0.55rem 0.75rem',
                       display: 'flex',
@@ -526,14 +526,14 @@ export default function RiskMapPage({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.74rem' }}>
-                      <AlertOctagon size={14} style={{ color: activeThreatsCount > 0 ? 'var(--risk-critical)' : '#34d399' }} />
-                      <span style={{ color: '#cbd5e1' }}>Active Critical Threats:</span>
+                      <AlertOctagon size={14} style={{ color: activeThreatsCount > 0 ? 'var(--risk-critical)' : 'var(--risk-low)' }} />
+                      <span style={{ color: 'var(--text-secondary)' }}>Active Critical Threats:</span>
                     </div>
                     <span
                       style={{
                         fontSize: '0.78rem',
                         fontWeight: '700',
-                        color: activeThreatsCount > 0 ? '#f87171' : '#34d399',
+                        color: activeThreatsCount > 0 ? 'var(--risk-critical)' : 'var(--risk-low)',
                       }}
                     >
                       {activeThreatsCount} Flagged
@@ -543,12 +543,12 @@ export default function RiskMapPage({
                   {/* Instructional guide */}
                   <div
                     style={{
-                      background: 'rgba(56, 189, 248, 0.08)',
-                      border: '1px solid rgba(56, 189, 248, 0.2)',
+                      background: 'var(--accent-soft)',
+                      border: '1px solid var(--glass-accent-border)',
                       padding: '0.55rem 0.7rem',
                       borderRadius: '6px',
                       fontSize: '0.72rem',
-                      color: '#93c5fd',
+                      color: 'var(--accent-text)',
                       lineHeight: '1.4',
                     }}
                   >

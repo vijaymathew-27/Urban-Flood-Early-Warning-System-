@@ -3,17 +3,12 @@ import {
   Bot,
   Send,
   Sparkles,
-  ShieldAlert,
   HelpCircle,
-  Clock,
-  Compass,
-  AlertTriangle,
   RotateCcw,
-  ChevronRight
 } from 'lucide-react';
 import { api } from '../services/api';
 
-const PROMPT_SUGGESTIONS = [
+const ADMIN_PROMPT_SUGGESTIONS = [
   'Is my current location at risk of flooding?',
   'Why is this area classified as HIGH risk?',
   'Which nearby sectors have CRITICAL risk alerts?',
@@ -24,13 +19,28 @@ const PROMPT_SUGGESTIONS = [
   'Explain the 3D City Digital Twin simulation.',
 ];
 
+const USER_PROMPT_SUGGESTIONS = [
+  'Is my current location at risk of flooding?',
+  'Which nearby sectors have active flood warnings?',
+  'Which roads or underpasses should I avoid right now?',
+  'What emergency safety precautions should I take?',
+  'How do I verify my mobile number for SMS alerts?',
+  'Summarize verified citizen flood reports nearby.',
+];
+
 export default function GeminiAiAssistantView({
   selectedLocation = null,
+  mode = 'user',
 }) {
+  const isAdminMode = mode === 'admin';
+  const suggestions = isAdminMode ? ADMIN_PROMPT_SUGGESTIONS : USER_PROMPT_SUGGESTIONS;
+
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Greetings. I am your Gemini-powered Urban Flood Intelligence Assistant. I am directly connected to your local hydrological sensors, predictive risk engines, Open-Meteo feeds, and 3D digital twin telemetry. How can I assist your situational awareness today?',
+      text: isAdminMode
+        ? 'Greetings Administrator. I am your Gemini-powered Urban Flood Intelligence & Analytics Assistant connected to live hydrological sensors, predictive risk engines, Open-Meteo feeds, and 3D digital twin telemetry.'
+        : 'Hello. I am your Urban Flood Safety Assistant. Ask me about local flood risk advisories, safe evacuation precautions, affected roads, or how to report flooding in your neighborhood.',
       timestamp: new Date().toLocaleTimeString(),
     },
   ]);
@@ -88,30 +98,63 @@ export default function GeminiAiAssistantView({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 180px)', minHeight: '620px', background: 'rgba(6, 11, 19, 0.95)', border: '1px solid rgba(0, 245, 255, 0.3)', borderRadius: '16px', overflow: 'hidden' }}>
-      
+    <div
+      className="glass-panel"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: 'calc(100vh - 185px)',
+        minHeight: '560px',
+        border: '1px solid var(--glass-accent-border)',
+        overflow: 'hidden',
+      }}
+    >
       {/* Assistant Header */}
-      <div style={{ background: 'linear-gradient(90deg, rgba(15, 23, 42, 0.98), rgba(6, 11, 19, 0.98))', borderBottom: '1px solid rgba(0, 245, 255, 0.25)', padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div
+        style={{
+          background: 'var(--glass-bg-strong)',
+          borderBottom: '1px solid var(--border-subtle)',
+          padding: '14px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+          flexWrap: 'wrap',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'linear-gradient(135deg, #00f5ff, #0284c7)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#060b13' }}>
+          <div
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              background: 'var(--accent-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--accent-contrast)',
+            }}
+          >
             <Bot size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '1.05rem', fontWeight: '800', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              GEMINI AI FLOOD ASSISTANT
-              <span style={{ fontSize: '0.68rem', background: 'rgba(0, 245, 255, 0.2)', color: '#00f5ff', padding: '2px 8px', borderRadius: '12px', border: '1px solid #00f5ff' }}>
-                LIVE TELEMETRY REASONING
+            <div style={{ fontSize: '1.02rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {isAdminMode ? 'AI & ANALYTICS COMMAND ASSISTANT' : 'AI FLOOD SAFETY ASSISTANT'}
+              <span style={{ fontSize: '0.68rem', background: 'var(--accent-soft)', color: 'var(--accent-text)', padding: '2px 8px', borderRadius: '6px', border: '1px solid var(--accent-primary)', fontWeight: '700' }}>
+                {isAdminMode ? 'ADMIN TELEMETRY REASONING' : 'PUBLIC SAFETY MODE'}
               </span>
             </div>
-            <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
               Context: {selectedLocation ? selectedLocation.name : 'Metropolitan Urban Grid (Citywide)'}
             </div>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={() => setMessages([messages[0]])}
-          style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#94a3b8', padding: '6px 12px', borderRadius: '6px', fontSize: '0.72rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+          className="glass-btn-secondary"
+          style={{ padding: '6px 12px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
         >
           <RotateCcw size={12} /> Clear Chat
         </button>
@@ -130,30 +173,30 @@ export default function GeminiAiAssistantView({
           >
             <div
               style={{
-                maxWidth: '75%',
-                background: msg.role === 'user' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'rgba(15, 23, 42, 0.85)',
-                border: msg.role === 'user' ? '1px solid rgba(0, 245, 255, 0.4)' : '1px solid rgba(255, 255, 255, 0.12)',
-                color: '#fff',
-                padding: '14px 18px',
+                maxWidth: '78%',
+                background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--glass-bg-subtle)',
+                border: msg.role === 'user' ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                color: msg.role === 'user' ? 'var(--accent-contrast)' : 'var(--text-primary)',
+                padding: '13px 16px',
                 borderRadius: msg.role === 'user' ? '16px 16px 2px 16px' : '16px 16px 16px 2px',
                 fontSize: '0.84rem',
                 lineHeight: '1.5',
                 whiteSpace: 'pre-line',
-                boxShadow: msg.role === 'user' ? '0 0 15px rgba(2, 132, 199, 0.25)' : 'none',
+                fontWeight: msg.role === 'user' ? '600' : '400',
               }}
             >
               {msg.text}
             </div>
 
-            <div style={{ fontSize: '0.65rem', color: '#64748b', marginTop: '4px', display: 'flex', gap: '8px' }}>
+            <div className="tabular-nums" style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', gap: '8px' }}>
               <span>{msg.timestamp}</span>
-              {msg.meta?.freshness && <span style={{ color: '#00f5ff' }}>• {msg.meta.freshness}</span>}
+              {msg.meta?.freshness && <span style={{ color: 'var(--accent-text)' }}>• {msg.meta.freshness}</span>}
             </div>
           </div>
         ))}
 
         {isTyping && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#00f5ff', fontSize: '0.78rem', background: 'rgba(15, 23, 42, 0.7)', padding: '10px 16px', borderRadius: '12px', width: 'fit-content' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-text)', fontSize: '0.78rem', background: 'var(--glass-bg-subtle)', padding: '10px 16px', borderRadius: '12px', width: 'fit-content' }}>
             <Sparkles size={14} className="animate-spin" />
             Analyzing telemetry, spatial risk models, and weather feeds...
           </div>
@@ -162,24 +205,25 @@ export default function GeminiAiAssistantView({
       </div>
 
       {/* Suggested Quick Questions */}
-      <div style={{ padding: '8px 20px', background: 'rgba(15, 23, 42, 0.6)', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', gap: '8px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-        <span style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <HelpCircle size={12} color="#00f5ff" /> Suggested:
+      <div style={{ padding: '8px 20px', background: 'var(--glass-bg-subtle)', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '8px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <HelpCircle size={12} style={{ color: 'var(--accent-text)' }} /> Suggested:
         </span>
-        {PROMPT_SUGGESTIONS.map((sug, i) => (
+        {suggestions.map((sug, i) => (
           <button
             key={i}
+            type="button"
             onClick={() => handleSendMessage(sug)}
             style={{
-              background: 'rgba(0, 245, 255, 0.08)',
-              border: '1px solid rgba(0, 245, 255, 0.25)',
-              color: '#cbd5e1',
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--glass-accent-border)',
+              color: 'var(--text-primary)',
               padding: '4px 10px',
-              borderRadius: '12px',
+              borderRadius: '8px',
               fontSize: '0.72rem',
+              fontWeight: '600',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
-              transition: 'all 0.15s ease',
             }}
           >
             {sug}
@@ -193,7 +237,7 @@ export default function GeminiAiAssistantView({
           e.preventDefault();
           handleSendMessage();
         }}
-        style={{ padding: '16px 20px', background: 'rgba(6, 11, 19, 0.98)', borderTop: '1px solid rgba(0, 245, 255, 0.2)', display: 'flex', gap: '12px' }}
+        style={{ padding: '14px 20px', background: 'var(--glass-bg-strong)', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '12px' }}
       >
         <input
           type="text"
@@ -201,38 +245,18 @@ export default function GeminiAiAssistantView({
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           disabled={isTyping}
-          style={{
-            flex: 1,
-            background: 'rgba(15, 23, 42, 0.9)',
-            border: '1px solid rgba(0, 245, 255, 0.35)',
-            borderRadius: '10px',
-            padding: '12px 16px',
-            color: '#fff',
-            fontSize: '0.84rem',
-            outline: 'none',
-          }}
+          className="glass-input"
+          style={{ flex: 1, padding: '11px 14px' }}
         />
         <button
           type="submit"
           disabled={isTyping || !inputText.trim()}
-          style={{
-            background: 'linear-gradient(135deg, #00f5ff, #0284c7)',
-            color: '#060b13',
-            border: 'none',
-            borderRadius: '10px',
-            padding: '0 20px',
-            fontWeight: '800',
-            fontSize: '0.85rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
+          className="glass-btn-primary"
+          style={{ padding: '0 20px', whiteSpace: 'nowrap' }}
         >
           <Send size={16} /> Send
         </button>
       </form>
-
     </div>
   );
 }

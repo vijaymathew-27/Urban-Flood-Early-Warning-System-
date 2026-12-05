@@ -165,11 +165,13 @@ export default function WeatherWidget({
     <div
       className="panel-container"
       style={{
-        background: 'linear-gradient(145deg, rgba(15, 23, 42, 0.9) 0%, rgba(30, 41, 59, 0.75) 100%)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: '10px',
+        background: 'var(--glass-bg)',
+        backdropFilter: 'blur(var(--glass-blur))',
+        WebkitBackdropFilter: 'blur(var(--glass-blur))',
+        border: '1px solid var(--glass-border)',
+        borderRadius: '16px',
         overflow: 'hidden',
-        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)',
+        boxShadow: 'var(--glass-shadow)',
       }}
     >
       {/* Top Header Row with Location Selector & Actions */}
@@ -187,15 +189,15 @@ export default function WeatherWidget({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Radio size={18} style={{ color: 'var(--color-primary-light)' }} />
-            <span style={{ fontWeight: '700', fontSize: '0.95rem', color: '#fff', letterSpacing: '0.02em' }}>
+            <Radio size={18} style={{ color: 'var(--accent-text)' }} />
+            <span style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)', letterSpacing: '0.02em' }}>
               WeatherAPI Live Telemetry
             </span>
           </div>
 
           {/* Location Selector Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'rgba(15, 23, 42, 0.7)', padding: '0.2rem 0.5rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-            <MapPin size={14} style={{ color: 'var(--color-primary-light)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-input)', padding: '0.2rem 0.5rem', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
+            <MapPin size={14} style={{ color: 'var(--accent-text)' }} />
             <select
               value={activeLoc.id || ''}
               onChange={(e) => {
@@ -206,7 +208,7 @@ export default function WeatherWidget({
               }}
               style={{
                 background: 'transparent',
-                color: '#fff',
+                color: 'var(--text-primary)',
                 border: 'none',
                 fontSize: '0.8rem',
                 fontWeight: '600',
@@ -215,7 +217,7 @@ export default function WeatherWidget({
               }}
             >
               {locations.map((loc) => (
-                <option key={loc.id} value={loc.id} style={{ background: '#0f172a', color: '#fff' }}>
+                <option key={loc.id} value={loc.id} style={{ background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
                   {loc.name} ({loc.latitude?.toFixed(2)}°, {loc.longitude?.toFixed(2)}°)
                 </option>
               ))}
@@ -274,7 +276,7 @@ export default function WeatherWidget({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <RefreshCw size={24} className="spin" style={{ color: 'var(--color-primary-light)' }} />
-              <span style={{ fontSize: '1.05rem', fontWeight: '600', color: '#fff' }}>
+              <span style={{ fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>
                 Loading weather data...
               </span>
             </div>
@@ -335,13 +337,14 @@ export default function WeatherWidget({
             <div
               id="estimated-flood-risk-panel"
               style={{
-                background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%)',
-                border: `1px solid ${getRiskColor(estimatedRisk.level)}40`,
+                background: 'var(--glass-bg-subtle)',
+                borderTop: `1px solid ${getRiskColor(estimatedRisk.level)}40`,
+                borderRight: `1px solid ${getRiskColor(estimatedRisk.level)}40`,
+                borderBottom: `1px solid ${getRiskColor(estimatedRisk.level)}40`,
                 borderLeft: `5px solid ${getRiskColor(estimatedRisk.level)}`,
-                borderRadius: '8px',
+                borderRadius: '10px',
                 padding: '1.1rem 1.25rem',
                 marginBottom: '1.25rem',
-                boxShadow: '0 4px 18px rgba(0, 0, 0, 0.25)',
               }}
             >
               <div
@@ -370,9 +373,9 @@ export default function WeatherWidget({
                   </div>
                   <div>
                     <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '700', letterSpacing: '0.04em' }}>
-                      Stage 5 Engine • Academic Prototype
+                      Stage 5 Engine • Hydrological Estimate
                     </div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff', letterSpacing: '0.01em' }}>
+                    <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', letterSpacing: '0.01em' }}>
                       Estimated Flood Risk:{' '}
                       <span style={{ color: getRiskColor(estimatedRisk.level) }}>{estimatedRisk.level}</span>
                     </div>
@@ -394,7 +397,7 @@ export default function WeatherWidget({
                       }}
                     >
                       {estimatedRisk.score !== undefined && estimatedRisk.score !== null ? (
-                        <span>Score: <strong style={{ color: '#fff' }}>{estimatedRisk.score}</strong> / 100</span>
+                        <span>Score: <strong style={{ color: 'var(--text-primary)' }}>{estimatedRisk.score}</strong> / 100</span>
                       ) : (
                         <span>Score: -- / 100</span>
                       )}
@@ -418,10 +421,10 @@ export default function WeatherWidget({
               {/* Main Contributing Factors */}
               <div
                 style={{
-                  background: 'rgba(15, 23, 42, 0.6)',
+                  background: 'var(--glass-bg)',
                   borderRadius: '6px',
                   padding: '0.75rem 1rem',
-                  border: '1px solid rgba(255, 255, 255, 0.05)',
+                  border: '1px solid var(--border-subtle)',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -480,11 +483,9 @@ export default function WeatherWidget({
             >
               {/* 1. Temperature */}
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
                   padding: '1rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.85rem',
@@ -507,7 +508,7 @@ export default function WeatherWidget({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Temperature
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.1rem' }}>
                     {current.temperature !== null && current.temperature !== undefined
                       ? `${current.temperature} °C`
                       : 'N/A'}
@@ -517,11 +518,9 @@ export default function WeatherWidget({
 
               {/* 2. Rainfall */}
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
                   padding: '1rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.85rem',
@@ -544,7 +543,7 @@ export default function WeatherWidget({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Rainfall
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: current.rainfall > 10 ? '#f87171' : '#fff', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: current.rainfall > 10 ? '#ef4444' : 'var(--text-primary)', marginTop: '0.1rem' }}>
                     {current.rainfall !== undefined ? `${current.rainfall} mm` : '0 mm'}
                   </div>
                 </div>
@@ -552,11 +551,9 @@ export default function WeatherWidget({
 
               {/* 3. Humidity */}
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
                   padding: '1rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.85rem',
@@ -579,7 +576,7 @@ export default function WeatherWidget({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Humidity
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.1rem' }}>
                     {current.humidity !== null && current.humidity !== undefined
                       ? `${current.humidity}%`
                       : 'N/A'}
@@ -589,11 +586,9 @@ export default function WeatherWidget({
 
               {/* 4. Wind Speed */}
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
                   padding: '1rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.85rem',
@@ -616,7 +611,7 @@ export default function WeatherWidget({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Wind Speed
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.1rem' }}>
                     {current.windSpeed !== null && current.windSpeed !== undefined
                       ? `${current.windSpeed} km/h`
                       : 'N/A'}
@@ -626,11 +621,9 @@ export default function WeatherWidget({
 
               {/* 5. Weather Condition */}
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
                   padding: '1rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.85rem',
@@ -652,7 +645,7 @@ export default function WeatherWidget({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Weather Condition
                   </div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.1rem' }}>
                     {current.condition || 'Clear'}
                   </div>
                 </div>
@@ -662,10 +655,8 @@ export default function WeatherWidget({
             {/* Forecast Section */}
             {forecast.length > 0 && (
               <div
+                className="glass-card"
                 style={{
-                  background: 'rgba(15, 23, 42, 0.5)',
-                  border: '1px solid rgba(255, 255, 255, 0.05)',
-                  borderRadius: '8px',
                   padding: '1rem',
                   marginTop: '0.75rem',
                 }}
@@ -679,8 +670,8 @@ export default function WeatherWidget({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Calendar size={15} style={{ color: 'var(--color-primary-light)' }} />
-                    <span style={{ fontWeight: '700', fontSize: '0.84rem', color: '#fff' }}>
+                    <Calendar size={15} style={{ color: 'var(--accent-text)' }} />
+                    <span style={{ fontWeight: '700', fontSize: '0.84rem', color: 'var(--text-primary)' }}>
                       WeatherAPI Multi-Day Precipitation & Threat Forecast
                     </span>
                   </div>
@@ -702,9 +693,9 @@ export default function WeatherWidget({
                       <div
                         key={f.date || idx}
                         style={{
-                          background: 'rgba(30, 41, 59, 0.6)',
-                          border: isHighRain ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(255, 255, 255, 0.05)',
-                          borderRadius: '6px',
+                          background: 'var(--glass-bg)',
+                          border: isHighRain ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid var(--border-subtle)',
+                          borderRadius: '8px',
                           padding: '0.85rem',
                           display: 'flex',
                           flexDirection: 'column',
@@ -712,7 +703,7 @@ export default function WeatherWidget({
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: '700', fontSize: '0.82rem', color: '#fff' }}>
+                          <span style={{ fontWeight: '700', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
                             {idx === 0 ? 'Today' : idx === 1 ? 'Tomorrow' : f.date}
                           </span>
                           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{f.date}</span>
@@ -720,19 +711,19 @@ export default function WeatherWidget({
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                           {getWeatherIcon(f.condition)}
-                          <div style={{ fontSize: '0.82rem', fontWeight: '600', color: '#cbd5e1' }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
                             {f.condition}
                           </div>
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                          <span>Temp: <strong style={{ color: '#fff' }}>{f.minTemp}° – {f.maxTemp}°C</strong></span>
-                          <span>Rain: <strong style={{ color: isHighRain ? '#f87171' : '#38bdf8' }}>{f.rainfall} mm</strong></span>
+                          <span>Temp: <strong style={{ color: 'var(--text-primary)' }}>{f.minTemp}° – {f.maxTemp}°C</strong></span>
+                          <span>Rain: <strong style={{ color: isHighRain ? '#ef4444' : 'var(--accent-text)' }}>{f.rainfall} mm</strong></span>
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                          <span>Chance: <strong style={{ color: '#cbd5e1' }}>{f.chanceOfRain}%</strong></span>
-                          <span>Wind: <strong style={{ color: '#cbd5e1' }}>{f.windSpeed} km/h</strong></span>
+                          <span>Chance: <strong style={{ color: 'var(--text-secondary)' }}>{f.chanceOfRain}%</strong></span>
+                          <span>Wind: <strong style={{ color: 'var(--text-secondary)' }}>{f.windSpeed} km/h</strong></span>
                         </div>
                       </div>
                     );

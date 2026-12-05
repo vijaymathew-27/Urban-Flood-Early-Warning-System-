@@ -1,44 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Waves,
-  AlertTriangle,
   RefreshCw,
-  Calculator,
   CloudLightning,
   Cpu,
-  CloudRain,
   Clock,
-  AlertCircle,
-  LayoutDashboard,
-  Map,
-  History,
-  Building2,
-  Sliders,
-  Bot,
-  Satellite,
+  Menu,
+  ShieldAlert,
+  Shield,
   Users,
-  LifeBuoy,
-  Flame,
-  Server,
-  MapPin
 } from 'lucide-react';
+import { ADMIN_TAB_TITLE_MAP } from './AdminSidebar';
+import { USER_TAB_TITLE_MAP } from './UserSidebar';
 
 export default function Header({
   health,
   isRefreshing,
   onRefresh,
-  onOpenCalculator,
   onOpenSimulation,
   onOpenMlModel,
-  dataFreshnessStatus = 'LIVE SENSORS',
-  lastUpdated,
-  lastUpdatedHuman,
-  onSyncWeather,
-  isSyncingWeather = false,
-  activeTab = 'dashboard',
+  activeTab = 'user-dashboard',
   onTabChange = () => {},
+  onOpenMobileSidebar = () => {},
+  pendingAlertsCount = 0,
+  userRole = 'user',
 }) {
   const [timeStr, setTimeStr] = useState('');
+  const isAdmin = userRole === 'admin';
 
   useEffect(() => {
     const updateTime = () => {
@@ -51,118 +38,219 @@ export default function Header({
   }, []);
 
   const isHealthy = health && health.status === 'healthy';
-
-  const navItems = [
-    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-    { id: 'livelocation', label: 'Live Location & GPS', icon: MapPin },
-    { id: 'map', label: 'Global Map', icon: Map },
-    { id: 'twin', label: '3D City Twin', icon: Building2 },
-    { id: 'whatif', label: 'What-If Simulator', icon: Sliders },
-    { id: 'assistant', label: 'Gemini AI Assistant', icon: Bot },
-    { id: 'satellite', label: 'Satellite Radar', icon: Satellite },
-    { id: 'community', label: 'Citizen Reports', icon: Users },
-    { id: 'emergency', label: 'Emergency Routes', icon: LifeBuoy },
-    { id: 'hotspots', label: 'Hotspots', icon: Flame },
-    { id: 'history', label: 'Historical Records', icon: History },
-    { id: 'admin', label: 'Command Centre', icon: Server },
-  ];
+  const currentTitle = isAdmin
+    ? ADMIN_TAB_TITLE_MAP[activeTab] || 'Admin Overview'
+    : USER_TAB_TITLE_MAP[activeTab] || 'My Dashboard';
 
   return (
-    <header className="header-glass" style={{ borderBottom: '1px solid rgba(0, 245, 255, 0.25)', background: 'rgba(6, 11, 19, 0.94)', backdropFilter: 'blur(16px)', padding: '12px 24px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      
-      {/* Top Branding & Status Row */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
-        
-        {/* Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'linear-gradient(135deg, #00f5ff, #0284c7)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#060b13', boxShadow: '0 0 16px rgba(0, 245, 255, 0.5)' }}>
-            <Waves size={22} />
+    <header
+      className="header-glass"
+      style={{
+        borderBottom: '1px solid var(--glass-accent-border)',
+        background: 'var(--glass-header-bg)',
+        backdropFilter: 'blur(var(--glass-blur))',
+        WebkitBackdropFilter: 'blur(var(--glass-blur))',
+        padding: '10px 20px',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+        position: 'sticky',
+        top: 0,
+        zIndex: 850,
+      }}
+    >
+      {/* Left: Mobile Drawer Button + Current View Context */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+        <button
+          type="button"
+          onClick={onOpenMobileSidebar}
+          className="mobile-menu-trigger glass-btn-secondary"
+          aria-label="Open navigation sidebar"
+          style={{ padding: '7px 9px', borderRadius: '9px', flexShrink: 0 }}
+        >
+          <Menu size={18} />
+        </button>
+
+        <div style={{ minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: '1.02rem',
+              fontWeight: '900',
+              letterSpacing: '0.02em',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>{currentTitle}</span>
+            <span
+              style={{
+                fontSize: '0.64rem',
+                background: isAdmin ? 'rgba(245, 158, 11, 0.18)' : 'var(--accent-soft)',
+                border: `1px solid ${isAdmin ? 'rgba(245, 158, 11, 0.5)' : 'var(--accent-primary)'}`,
+                color: isAdmin ? '#fbbf24' : 'var(--accent-text)',
+                padding: '2px 7px',
+                borderRadius: '6px',
+                fontWeight: '800',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+              }}
+            >
+              {isAdmin ? <Shield size={10} /> : <Users size={10} />}
+              {isAdmin ? 'ADMIN PANEL' : 'USER PANEL'}
+            </span>
           </div>
-          <div>
-            <div style={{ fontSize: '1.15rem', fontWeight: '900', letterSpacing: '0.04em', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              URBAN FLOOD <span style={{ color: '#00f5ff' }}>INTELLIGENCE</span>
-              <span style={{ fontSize: '0.65rem', background: 'rgba(0, 245, 255, 0.15)', border: '1px solid #00f5ff', color: '#00f5ff', padding: '2px 8px', borderRadius: '10px' }}>
-                v2.0 PRO
-              </span>
-            </div>
-            <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-              3D Digital Twin • Predictive Hydrology • Open Remote Sensing
-            </div>
+          <div
+            style={{
+              fontSize: '0.68rem',
+              color: 'var(--text-muted)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {isAdmin
+              ? 'Full Command Center • Telemetry • SMS Governance'
+              : 'Public Flood Intelligence • Maps • Safety Alerts'}
           </div>
         </div>
+      </div>
 
-        {/* Telemetry Status & Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', background: 'rgba(15, 23, 42, 0.7)', padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-            <Clock size={12} style={{ display: 'inline', marginRight: '4px' }} />
-            {timeStr}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', background: isHealthy ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)', border: `1px solid ${isHealthy ? '#22c55e' : '#ef4444'}`, color: isHealthy ? '#22c55e' : '#ef4444', padding: '5px 10px', borderRadius: '8px', fontWeight: '700' }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: isHealthy ? '#22c55e' : '#ef4444' }} />
-            {isHealthy ? 'PIPELINE CONNECTED' : 'DEGRADED'}
-          </div>
-
+      {/* Right: Pending Alerts Shortcut (Admin Only), UTC Clock, Status & Role Actions */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {isAdmin && pendingAlertsCount > 0 && (
           <button
-            onClick={onRefresh}
-            disabled={isRefreshing}
-            style={{ background: 'rgba(0, 245, 255, 0.12)', border: '1px solid #00f5ff', color: '#00f5ff', padding: '6px 12px', borderRadius: '8px', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            type="button"
+            onClick={() => onTabChange('emergency-alerts')}
+            style={{
+              background: 'var(--risk-critical-bg)',
+              border: '1px solid rgba(239, 68, 68, 0.6)',
+              color: 'var(--risk-critical)',
+              padding: '6px 11px',
+              borderRadius: '8px',
+              fontSize: '0.73rem',
+              fontWeight: '800',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
           >
-            <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-            {isRefreshing ? 'Syncing...' : 'Sync Telemetry'}
+            <ShieldAlert size={14} />
+            <span className="tabular-nums">{pendingAlertsCount} Pending Approval</span>
           </button>
+        )}
 
+        <div
+          className="header-clock-chip tabular-nums"
+          style={{
+            fontSize: '0.71rem',
+            color: 'var(--text-secondary)',
+            background: 'var(--glass-bg-subtle)',
+            padding: '6px 10px',
+            borderRadius: '8px',
+            border: '1px solid var(--border-subtle)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <Clock size={12} />
+          {timeStr}
+        </div>
+
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontSize: '0.72rem',
+            background: isHealthy ? 'var(--risk-low-bg)' : 'var(--risk-critical-bg)',
+            border: `1px solid ${isHealthy ? 'var(--risk-low)' : 'var(--risk-critical)'}`,
+            color: isHealthy ? 'var(--risk-low)' : 'var(--risk-critical)',
+            padding: '5px 10px',
+            borderRadius: '8px',
+            fontWeight: '800',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              width: '7px',
+              height: '7px',
+              borderRadius: '50%',
+              background: isHealthy ? 'var(--risk-low)' : 'var(--risk-critical)',
+            }}
+          />
+          {isHealthy ? 'PIPELINE CONNECTED' : 'DEGRADED'}
+        </div>
+
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={isRefreshing}
+          style={{
+            background: 'var(--accent-soft)',
+            border: '1px solid var(--accent-primary)',
+            color: 'var(--accent-text)',
+            padding: '6px 11px',
+            borderRadius: '8px',
+            fontSize: '0.73rem',
+            fontWeight: '700',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
+          {isRefreshing ? 'Syncing...' : 'Refresh'}
+        </button>
+
+        {isAdmin && onOpenSimulation && (
           <button
+            type="button"
             onClick={onOpenSimulation}
-            style={{ background: 'linear-gradient(135deg, #0284c7, #0369a1)', color: '#fff', border: '1px solid rgba(0, 245, 255, 0.3)', padding: '6px 12px', borderRadius: '8px', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            className="glass-btn-primary"
+            style={{
+              padding: '6px 11px',
+              fontSize: '0.73rem',
+              borderRadius: '8px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
           >
             <CloudLightning size={13} />
             Crisis Injection
           </button>
+        )}
 
+        {isAdmin && onOpenMlModel && (
           <button
+            type="button"
             onClick={onOpenMlModel}
-            style={{ background: 'rgba(255, 255, 255, 0.08)', color: '#cbd5e1', border: '1px solid rgba(255, 255, 255, 0.15)', padding: '6px 12px', borderRadius: '8px', fontSize: '0.74rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            className="glass-btn-secondary"
+            style={{
+              padding: '6px 11px',
+              fontSize: '0.73rem',
+              borderRadius: '8px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
           >
             <Cpu size={13} /> ML Model
           </button>
-        </div>
-
+        )}
       </div>
-
-      {/* Main Navigation Tabs */}
-      <nav style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
-        {navItems.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              style={{
-                background: isActive ? 'linear-gradient(135deg, rgba(0, 245, 255, 0.25), rgba(2, 132, 199, 0.25))' : 'transparent',
-                border: isActive ? '1px solid #00f5ff' : '1px solid transparent',
-                color: isActive ? '#00f5ff' : '#94a3b8',
-                padding: '7px 14px',
-                borderRadius: '8px',
-                fontSize: '0.78rem',
-                fontWeight: isActive ? '800' : '600',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <Icon size={14} color={isActive ? '#00f5ff' : '#94a3b8'} />
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
-
     </header>
   );
 }

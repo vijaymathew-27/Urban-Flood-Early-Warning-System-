@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, MapPin, Droplets, CloudRain, Shield, AlertTriangle, ArrowUpRight, ArrowDownRight, Play } from 'lucide-react';
 import { api } from '../services/api';
 
-export default function StationDetailModal({ location, isOpen, onClose, onTriggerCloudburst }) {
+export default function StationDetailModal({ location, isOpen, onClose, onTriggerCloudburst, canSimulate = false }) {
   const [injecting, setInjecting] = useState(false);
 
   if (!isOpen || !location) return null;
@@ -49,7 +49,7 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
           {/* Station Title & Badge */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
             <div>
-              <h2 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#fff', margin: '0 0 0.2rem 0' }}>
+              <h2 style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--text-primary)', margin: '0 0 0.2rem 0' }}>
                 {location.name}
               </h2>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -64,7 +64,7 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
           </div>
 
           {location.description && (
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', background: 'rgba(15, 23, 42, 0.5)', padding: '0.6rem 0.8rem', borderRadius: '6px', margin: '0 0 1rem 0' }}>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', background: 'var(--glass-bg-subtle)', border: '1px solid var(--border-subtle)', padding: '0.6rem 0.8rem', borderRadius: '6px', margin: '0 0 1rem 0' }}>
               {location.description}
             </p>
           )}
@@ -74,9 +74,9 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <Droplets size={16} style={{ color: 'var(--color-primary-light)' }} />
-                <span style={{ fontWeight: '600', fontSize: '0.85rem', color: '#fff' }}>Water Level vs Safety Thresholds</span>
+                <span style={{ fontWeight: '600', fontSize: '0.85rem', color: 'var(--text-primary)' }}>Water Level vs Safety Thresholds</span>
               </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: '700', color: waterLevel >= dangerLevel ? 'var(--risk-critical)' : '#fff' }}>
+              <div style={{ fontSize: '1.15rem', fontWeight: '700', color: waterLevel >= dangerLevel ? 'var(--risk-critical)' : 'var(--text-primary)' }}>
                 {waterLevel.toFixed(1)} cm
               </div>
             </div>
@@ -129,10 +129,10 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
           </div>
 
           {/* Telemetry Metrics Row */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.75rem', marginBottom: '0.85rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '0.75rem', marginBottom: '0.85rem' }}>
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.75rem' }}>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Rainfall Intensity</div>
-              <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#fff', marginTop: '0.2rem' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '0.2rem' }}>
                 {rainfall.toFixed(1)} <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>mm/h</span>
               </div>
             </div>
@@ -166,10 +166,10 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
           </div>
 
           {/* Meteorological Data Source & Freshness */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(15, 23, 42, 0.4)', border: '1px solid var(--border-subtle)', padding: '0.45rem 0.75rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--glass-bg-subtle)', border: '1px solid var(--border-subtle)', padding: '0.45rem 0.75rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <span>Weather Telemetry:</span>
-              <strong style={{ color: location.weather_status?.includes('LIVE') ? '#34d399' : location.weather_status?.includes('STALE') ? '#fb923c' : '#facc15' }}>
+              <strong style={{ color: location.weather_status?.includes('LIVE') ? 'var(--risk-low)' : location.weather_status?.includes('STALE') ? 'var(--risk-high)' : 'var(--risk-moderate)' }}>
                 {location.weather_status || 'DEMO DATA'}
               </strong>
             </div>
@@ -178,22 +178,24 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
             )}
           </div>
 
-          {/* Quick Simulation Inject on this station */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.2)', padding: '0.75rem 1rem', borderRadius: '6px' }}>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#fff' }}>Test Station Under Severe Cloudburst</div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Injects +32 cm/h surge and breaches danger mark on this specific station</div>
+          {/* Quick Simulation Inject on this station (Admin only) */}
+          {canSimulate && onTriggerCloudburst && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--accent-soft)', border: '1px solid var(--glass-accent-border)', padding: '0.75rem 1rem', borderRadius: '6px', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-primary)' }}>Test Station Under Severe Cloudburst</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Injects +32 cm/h surge and breaches danger mark on this specific station</div>
+              </div>
+              <button
+                className="btn-primary"
+                disabled={injecting}
+                onClick={handleSimulateHere}
+                style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              >
+                <Play size={13} />
+                <span>{injecting ? 'Injecting...' : 'Simulate Crisis Here'}</span>
+              </button>
             </div>
-            <button
-              className="btn-primary"
-              disabled={injecting}
-              onClick={handleSimulateHere}
-              style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-            >
-              <Play size={13} />
-              <span>{injecting ? 'Injecting...' : 'Simulate Crisis Here'}</span>
-            </button>
-          </div>
+          )}
         </div>
 
         <div className="modal-footer">

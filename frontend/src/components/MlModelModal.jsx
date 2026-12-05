@@ -53,10 +53,10 @@ export default function MlModelModal({ isOpen, onClose }) {
 
         <div className="modal-body">
           {/* Key Metrics Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.75rem', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.75rem', textAlign: 'center' }}>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>ML Classifier</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginTop: '0.25rem' }}>Random Forest</div>
+              <div style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '0.25rem' }}>Random Forest</div>
               <div style={{ fontSize: '0.68rem', color: 'var(--color-primary-light)' }}>100 Estimators</div>
             </div>
 
@@ -70,7 +70,7 @@ export default function MlModelModal({ isOpen, onClose }) {
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.75rem', textAlign: 'center' }}>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Dataset Size</div>
-              <div style={{ fontSize: '1.2rem', fontWeight: '700', color: '#fff', marginTop: '0.2rem' }}>
+              <div style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '0.2rem' }}>
                 {modelData?.training_samples ? modelData.training_samples + modelData.test_samples : '3,000'}
               </div>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Hydrological Samples</div>
@@ -78,18 +78,18 @@ export default function MlModelModal({ isOpen, onClose }) {
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.75rem', textAlign: 'center' }}>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Inference Latency</div>
-              <div style={{ fontSize: '1.2rem', fontWeight: '700', color: '#38bdf8', marginTop: '0.2rem' }}>&lt; 4 ms</div>
+              <div style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--accent-text)', marginTop: '0.2rem' }}>&lt; 4 ms</div>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Real-time Scikit-Learn</div>
             </div>
           </div>
 
           {/* Hybrid Blending Architecture Card */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid var(--border-highlight)', borderRadius: '8px', padding: '1rem', marginBottom: '1.25rem' }}>
+          <div style={{ background: 'var(--glass-bg-subtle)', border: '1px solid var(--border-highlight)', borderRadius: '8px', padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem' }}>
               <ShieldCheck size={16} style={{ color: 'var(--color-primary-light)' }} />
-              <span style={{ fontWeight: '600', fontSize: '0.88rem', color: '#fff' }}>Hybrid Hydrological Multi-Factor Scoring Formula</span>
+              <span style={{ fontWeight: '600', fontSize: '0.88rem', color: 'var(--text-primary)' }}>Hybrid Hydrological Multi-Factor Scoring Formula</span>
             </div>
-            <div style={{ background: '#0b1120', padding: '0.75rem', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#38bdf8', marginBottom: '0.5rem', overflowX: 'auto' }}>
+            <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', padding: '0.75rem', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--accent-text)', marginBottom: '0.5rem', overflowX: 'auto' }}>
               R = 0.25 × I_rain + 0.20 × A_3h + 0.30 × (WL / Danger) + 0.15 × (Δh / Δt) + 0.10 × Vuln
             </div>
             <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: 0, lineHeight: '1.4' }}>
@@ -101,7 +101,7 @@ export default function MlModelModal({ isOpen, onClose }) {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
               <BarChart2 size={16} style={{ color: 'var(--color-primary-light)' }} />
-              <span style={{ fontWeight: '600', fontSize: '0.85rem', color: '#fff' }}>Random Forest Feature Importance Weights</span>
+              <span style={{ fontWeight: '600', fontSize: '0.85rem', color: 'var(--text-primary)' }}>Random Forest Feature Importance Weights</span>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
@@ -113,7 +113,7 @@ export default function MlModelModal({ isOpen, onClose }) {
                     <div key={featKey}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '0.2rem' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>{featureLabels[featKey] || featKey}</span>
-                        <strong style={{ color: '#fff' }}>{(val * 100).toFixed(1)}%</strong>
+                        <strong style={{ color: 'var(--text-primary)' }}>{(val * 100).toFixed(1)}%</strong>
                       </div>
                       <div style={{ height: '6px', background: 'var(--bg-app)', borderRadius: '3px', overflow: 'hidden' }}>
                         <div

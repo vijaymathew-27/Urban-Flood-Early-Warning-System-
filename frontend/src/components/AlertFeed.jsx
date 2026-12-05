@@ -1,7 +1,7 @@
 import React from 'react';
 import { Bell, CheckCheck, ShieldAlert } from 'lucide-react';
 
-export default function AlertFeed({ alerts = [], onAcknowledge, onResolve }) {
+export default function AlertFeed({ alerts = [], onAcknowledge, onResolve, canModerate = false }) {
   if (!alerts || alerts.length === 0) {
     return (
       <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', textAlign: 'center', padding: '1rem' }}>
@@ -37,28 +37,30 @@ export default function AlertFeed({ alerts = [], onAcknowledge, onResolve }) {
               {a.acknowledged_by && ` • Ack by: ${a.acknowledged_by}`}
             </span>
 
-            <div className="alert-actions">
-              {a.status === 'ACTIVE' && (
-                <button
-                  className="btn-secondary"
-                  onClick={() => onAcknowledge(a.id)}
-                  title="Acknowledge alert as Operator"
-                >
-                  <CheckCheck size={12} style={{ marginRight: '4px' }} />
-                  Acknowledge
-                </button>
-              )}
-              {a.status !== 'RESOLVED' && (
-                <button
-                  className="btn-secondary"
-                  onClick={() => onResolve(a.id)}
-                  title="Mark incident as resolved"
-                  style={{ color: '#34d399' }}
-                >
-                  Resolve
-                </button>
-              )}
-            </div>
+            {canModerate && (
+              <div className="alert-actions">
+                {a.status === 'ACTIVE' && onAcknowledge && (
+                  <button
+                    className="btn-secondary"
+                    onClick={() => onAcknowledge(a.id)}
+                    title="Acknowledge alert as Admin"
+                  >
+                    <CheckCheck size={12} style={{ marginRight: '4px' }} />
+                    Acknowledge
+                  </button>
+                )}
+                {a.status !== 'RESOLVED' && onResolve && (
+                  <button
+                    className="btn-secondary"
+                    onClick={() => onResolve(a.id)}
+                    title="Mark incident as resolved"
+                    style={{ color: '#34d399' }}
+                  >
+                    Resolve
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ))}

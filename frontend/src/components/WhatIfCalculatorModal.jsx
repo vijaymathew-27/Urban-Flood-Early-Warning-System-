@@ -158,7 +158,7 @@ export default function WhatIfCalculatorModal({ isOpen, onClose }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Calculated Risk Score:</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '1.4rem', fontWeight: '700', color: '#fff' }}>
+                  <span style={{ fontSize: '1.4rem', fontWeight: '700', color: 'var(--text-primary)' }}>
                     {result.calculated_risk_score} / 100
                   </span>
                   <span className={`badge-risk ${result.risk_level}`}>
@@ -187,7 +187,7 @@ export default function WhatIfCalculatorModal({ isOpen, onClose }) {
                           <span className={`badge-risk ${result.breakdown.ml_predicted_level}`} style={{ fontSize: '0.72rem' }}>
                             {result.breakdown.ml_predicted_level}
                           </span>
-                          <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#fff' }}>
+                          <span style={{ fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-primary)' }}>
                             {result.breakdown.ml_confidence_pct}% Conf.
                           </span>
                         </div>

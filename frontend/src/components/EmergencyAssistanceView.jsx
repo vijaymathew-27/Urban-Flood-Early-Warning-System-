@@ -4,12 +4,7 @@ import {
   PhoneCall,
   Navigation,
   ShieldCheck,
-  AlertTriangle,
-  MapPin,
   HeartPulse,
-  Home,
-  CheckCircle2,
-  ExternalLink
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -42,112 +37,143 @@ export default function EmergencyAssistanceView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      
       {/* Top Banner */}
-      <div style={{ background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 11, 19, 0.98))', border: '1px solid rgba(239, 68, 68, 0.4)', borderRadius: '16px', padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+      <div
+        className="glass-panel"
+        style={{
+          border: '1px solid rgba(239, 68, 68, 0.45)',
+          padding: '22px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px',
+        }}
+      >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#ef4444', fontWeight: '800', fontSize: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--risk-critical)', fontWeight: '800', fontSize: '1.2rem' }}>
             <LifeBuoy size={22} />
             EMERGENCY RESPONSE & SAFE ROUTE INTELLIGENCE
           </div>
-          <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: '4px' }}>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
             Active elevation routing bypassing flooded street sectors, emergency trauma care units, and disaster shelters.
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
-        
-        {/* Safe Evacuation Route Card */}
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(0, 245, 255, 0.25)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Navigation size={18} color="#00f5ff" /> Recommended Flood-Bypass Route
-            </div>
-
-            {emergencyData?.safe_route && (
-              <div style={{ background: 'rgba(6, 11, 19, 0.7)', border: '1px solid rgba(0, 245, 255, 0.2)', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Destination Facility:</span>
-                  <strong style={{ color: '#00f5ff', fontSize: '0.82rem' }}>{emergencyData.safe_route.destination.name}</strong>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <div style={{ background: 'rgba(15, 23, 42, 0.8)', padding: '10px', borderRadius: '8px' }}>
-                    <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>DISTANCE</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff' }}>{emergencyData.safe_route.total_distance_km} km</div>
-                  </div>
-                  <div style={{ background: 'rgba(15, 23, 42, 0.8)', padding: '10px', borderRadius: '8px' }}>
-                    <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>EST. TRAVEL TIME</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#22c55e' }}>{emergencyData.safe_route.estimated_drive_time_mins} mins</div>
-                  </div>
-                </div>
-
-                <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid #22c55e', color: '#22c55e', padding: '8px 12px', borderRadius: '8px', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldCheck size={16} />
-                  <span>3 submerged roadway underpasses safely bypassed.</span>
-                </div>
+      {loading && !emergencyData ? (
+        <div className="glass-panel" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+          Computing safe evacuation routes and trauma unit capacities...
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+          {/* Safe Evacuation Route Card */}
+          <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+            <div>
+              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Navigation size={18} style={{ color: 'var(--accent-text)' }} /> Recommended Flood-Bypass Route
               </div>
-            )}
 
-            {/* Safety Protocol Instructions */}
-            <div style={{ marginTop: '16px' }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#cbd5e1', marginBottom: '8px' }}>CIVIC SAFETY INSTRUCTIONS:</div>
-              <ul style={{ paddingLeft: '18px', fontSize: '0.75rem', color: '#94a3b8', lineHeight: '1.5' }}>
-                {emergencyData?.safety_instructions?.map((inst, i) => (
-                  <li key={i} style={{ marginBottom: '6px' }}>{inst}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div style={{ fontSize: '0.68rem', color: '#64748b', fontStyle: 'italic', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '8px' }}>
-            * Caution: Never attempt to navigate through moving water. Actual conditions may change rapidly.
-          </div>
-        </div>
-
-        {/* Emergency Facilities & Hotlines */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          
-          {/* Emergency Hospitals */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '18px' }}>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#fff', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <HeartPulse size={16} color="#ef4444" /> Nearby Emergency Medical Centers
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {emergencyData?.hospitals?.map((h, idx) => (
-                <div key={idx} style={{ background: 'rgba(6, 11, 19, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '10px', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#e2e8f0' }}>{h.name}</div>
-                    <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Distance: {h.distance_km} km • Available Beds: {h.beds_available}</div>
+              {emergencyData?.safe_route && (
+                <div className="glass-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Destination Facility:</span>
+                    <strong style={{ color: 'var(--accent-text)', fontSize: '0.82rem', textAlign: 'right' }}>
+                      {emergencyData.safe_route.destination.name}
+                    </strong>
                   </div>
-                  <span style={{ fontSize: '0.7rem', background: h.route_risk === 'SAFE' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)', color: h.route_risk === 'SAFE' ? '#22c55e' : '#eab308', padding: '3px 8px', borderRadius: '4px', fontWeight: '700' }}>
-                    {h.route_risk}
-                  </span>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>DISTANCE</div>
+                      <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+                        {emergencyData.safe_route.total_distance_km} km
+                      </div>
+                    </div>
+                    <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>EST. TRAVEL TIME</div>
+                      <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--risk-low)' }}>
+                        {emergencyData.safe_route.estimated_drive_time_mins} mins
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'var(--risk-low-bg)', border: '1px solid var(--risk-low)', color: 'var(--risk-low)', padding: '8px 12px', borderRadius: '8px', fontSize: '0.74rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <ShieldCheck size={16} />
+                    <span>3 submerged roadway underpasses safely bypassed.</span>
+                  </div>
                 </div>
-              ))}
+              )}
+
+              {/* Safety Protocol Instructions */}
+              <div style={{ marginTop: '16px' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '8px' }}>
+                  CIVIC SAFETY INSTRUCTIONS:
+                </div>
+                <ul style={{ paddingLeft: '18px', fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
+                  {emergencyData?.safety_instructions?.map((inst, i) => (
+                    <li key={i} style={{ marginBottom: '6px' }}>{inst}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontStyle: 'italic', borderTop: '1px solid var(--border-subtle)', paddingTop: '8px' }}>
+              * Caution: Never attempt to navigate through moving water. Actual conditions may change rapidly.
             </div>
           </div>
 
-          {/* Emergency Dispatch Contacts */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '18px' }}>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#fff', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <PhoneCall size={16} color="#00f5ff" /> Verified Emergency Response Hotlines
+          {/* Emergency Facilities & Hotlines */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="glass-panel" style={{ padding: '18px' }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <HeartPulse size={16} style={{ color: 'var(--risk-critical)' }} /> Nearby Emergency Medical Centers
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {emergencyData?.hospitals?.map((h, idx) => (
+                  <div key={idx} className="glass-card" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-primary)' }}>{h.name}</div>
+                      <div className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        Distance: {h.distance_km} km • Available Beds: {h.beds_available}
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        background: h.route_risk === 'SAFE' ? 'var(--risk-low-bg)' : 'var(--risk-moderate-bg)',
+                        color: h.route_risk === 'SAFE' ? 'var(--risk-low)' : 'var(--risk-moderate)',
+                        padding: '3px 8px',
+                        borderRadius: '4px',
+                        fontWeight: '800',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {h.route_risk}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              {emergencyData?.emergency_contacts?.map((c, i) => (
-                <div key={i} style={{ background: 'rgba(6, 11, 19, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '8px', padding: '10px' }}>
-                  <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>{c.department}</div>
-                  <div style={{ fontSize: '0.92rem', fontWeight: '800', color: '#00f5ff', marginTop: '2px' }}>{c.contact}</div>
-                </div>
-              ))}
+
+            <div className="glass-panel" style={{ padding: '18px' }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <PhoneCall size={16} style={{ color: 'var(--accent-text)' }} /> Verified Emergency Response Hotlines
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                {emergencyData?.emergency_contacts?.map((c, i) => (
+                  <div key={i} className="glass-card" style={{ padding: '10px' }}>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{c.department}</div>
+                    <div className="tabular-nums" style={{ fontSize: '0.92rem', fontWeight: '800', color: 'var(--accent-text)', marginTop: '2px' }}>
+                      {c.contact}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-
         </div>
-
-      </div>
-
+      )}
     </div>
   );
 }

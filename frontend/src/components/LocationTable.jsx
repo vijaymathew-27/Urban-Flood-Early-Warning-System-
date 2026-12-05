@@ -29,7 +29,7 @@ export default function LocationTable({ locations = [], onSelectLocation }) {
             return (
               <tr key={loc.id} style={{ cursor: onSelectLocation ? 'pointer' : 'default' }} onClick={() => onSelectLocation && onSelectLocation(loc)}>
                 <td>
-                  <div style={{ fontWeight: '600', color: '#fff' }}>{loc.name}</div>
+                  <div style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{loc.name}</div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{loc.zone_code} • {loc.elevation_m}m elev</div>
                 </td>
                 <td style={{ fontFamily: 'var(--font-mono)', fontWeight: '600', color: isExceeded ? 'var(--risk-critical)' : 'inherit' }}>

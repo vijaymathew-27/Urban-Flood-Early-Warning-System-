@@ -1,0 +1,10 @@
+{
+  "name": "Urban Flood Early Warning System",
+  "description": "Operational disaster-management platform for urban flood risk estimation, 3D digital twin visualization, automatic threat detection, and real-time meteorological telemetry.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,1209 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import {
+  ShieldAlert,
+  AlertOctagon,
+  Send,
+  XCircle,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  Phone,
+  MapPin,
+  RotateCcw,
+  Filter,
+  ShieldCheck,
+  Lock,
+  ArrowRight,
+  AlertTriangle,
+  Megaphone,
+  Users,
+  X,
+} from 'lucide-react';
+import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+
+const HISTORY_FILTERS = [
+  { id: 'all', label: 'All alerts' },
+  { id: 'pending_approval', label: 'Pending approval' },
+  { id: 'sms_sent', label: 'SMS sent' },
+  { id: 'dismissed', label: 'Dismissed' },
+  { id: 'failed', label: 'Failed' },
+];
+
+function formatDateTime(isoStr) {
+  if (!isoStr) return '—';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr);
+  return d.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function getSmsStatusBadge(status) {
+  const s = String(status || 'not_sent').toLowerCase();
+  if (s === 'delivered') {
+    return {
+      bg: 'rgba(34, 197, 94, 0.14)',
+      border: 'rgba(34, 197, 94, 0.45)',
+      color: 'var(--risk-low)',
+      label: 'DELIVERED',
+    };
+  }
+  if (s === 'sent') {
+    return {
+      bg: 'rgba(56, 189, 248, 0.15)',
+      border: 'rgba(56, 189, 248, 0.45)',
+      color: '#0284c7',
+      label: 'SENT',
+    };
+  }
+  if (s === 'dispatched' || s === 'submitted' || s === 'pending') {
+    return {
+      bg: 'rgba(234, 179, 8, 0.14)',
+      border: 'rgba(234, 179, 8, 0.45)',
+      color: 'var(--risk-moderate)',
+      label: s.toUpperCase(),
+    };
+  }
+  if (s === 'failed') {
+    return {
+      bg: 'rgba(239, 68, 68, 0.14)',
+      border: 'rgba(239, 68, 68, 0.45)',
+      color: 'var(--risk-critical)',
+      label: 'FAILED',
+    };
+  }
+  return {
+    bg: 'var(--glass-bg-subtle)',
+    border: 'var(--border-subtle)',
+    color: 'var(--text-secondary)',
+    label: 'NOT SENT',
+  };
+}
+
+function getApprovalBadge(status) {
+  if (status === 'approved') {
+    return {
+      bg: 'rgba(34, 197, 94, 0.14)',
+      border: 'rgba(34, 197, 94, 0.45)',
+      color: 'var(--risk-low)',
+      label: 'APPROVED',
+    };
+  }
+  if (status === 'dismissed') {
+    return {
+      bg: 'rgba(148, 163, 184, 0.14)',
+      border: 'rgba(148, 163, 184, 0.4)',
+      color: 'var(--text-muted)',
+      label: 'DISMISSED',
+    };
+  }
+  return {
+    bg: 'rgba(239, 68, 68, 0.14)',
+    border: 'rgba(239, 68, 68, 0.45)',
+    color: 'var(--risk-critical)',
+    label: 'PENDING APPROVAL',
+  };
+}
+
+export default function EmergencyAlertsView({
+  mode = 'user',
+  viewKind = 'notifications', // 'management' | 'advisories' | 'notifications'
+  emergencyState,
+  onReloadEmergencyAlerts,
+  onNavigateToSmsSettings,
+  locations = [],
+  advisories = [],
+}) {
+  const {
+    isAdmin: roleIsAdmin,
+    activeAuthToken,
+    subscriber,
+    isAuthenticated,
+    isFirebaseAuthenticated,
+  } = useAuth();
+
+  const effectiveAdmin = mode === 'admin' && roleIsAdmin;
+  const hasDispatchAccess = effectiveAdmin || Boolean(activeAuthToken || (isFirebaseAuthenticated && subscriber));
+  const hasAnySession = Boolean(activeAuthToken || isFirebaseAuthenticated);
+
+  const [historyFilter, setHistoryFilter] = useState('all');
+  const [busyAlertId, setBusyAlertId] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [simLoading, setSimLoading] = useState(false);
+  const [simStationId, setSimStationId] = useState(locations[0]?.id || 1);
+  const [feedback, setFeedback] = useState(null);
+
+  // Admin Broadcast Composer & Subscriber Review State
+  const [adminSubscribers, setAdminSubscribers] = useState([]);
+  const [broadcastStationId, setBroadcastStationId] = useState(locations[0]?.id || '');
+  const [broadcastLocationName, setBroadcastLocationName] = useState(
+    locations[0]?.name || 'Central Railway Underpass'
+  );
+  const [broadcastRiskLevel, setBroadcastRiskLevel] = useState('CRITICAL');
+  const [broadcastScope, setBroadcastScope] = useState('all_verified');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+
+  const loadSubscribersForAdmin = useCallback(async () => {
+    if (!effectiveAdmin) return;
+    try {
+      const res = await api.getAdminSubscribers();
+      setAdminSubscribers(res?.subscribers || []);
+    } catch {
+      // Non-blocking
+    }
+  }, [effectiveAdmin]);
+
+  useEffect(() => {
+    loadSubscribersForAdmin();
+  }, [loadSubscribersForAdmin]);
+
+  useEffect(() => {
+    if (!broadcastStationId && locations.length > 0) {
+      setBroadcastStationId(locations[0].id);
+      setBroadcastLocationName(locations[0].name);
+    }
+  }, [locations, broadcastStationId]);
+
+  const eligibleSubscribers = useMemo(
+    () =>
+      adminSubscribers.filter((s) => {
+        if (!s.verified || !s.enabled || !s.consentGiven) return false;
+        if (broadcastScope === 'location_matched' && broadcastStationId) {
+          return (s.subscriptions || []).some(
+            (sub) =>
+              sub.locationKey === `station:${broadcastStationId}` ||
+              sub.locationName.toLowerCase().includes(broadcastLocationName.toLowerCase())
+          );
+        }
+        return true;
+      }),
+    [adminSubscribers, broadcastScope, broadcastStationId, broadcastLocationName]
+  );
+
+  const defaultComposedMessage = useMemo(() => {
+    const loc = broadcastLocationName.trim() || 'Monitored Flood Zone';
+    return (
+      broadcastMessage.trim() ||
+      `FLOOD EMERGENCY ALERT (${broadcastRiskLevel}): Severe flood conditions detected at ${loc}. Avoid low-lying roads and move to higher ground immediately.`
+    );
+  }, [broadcastLocationName, broadcastRiskLevel, broadcastMessage]);
+
+  const pendingAlerts = emergencyState?.pendingAlerts || [];
+  const allHistory = emergencyState?.history || [];
+  const counts = emergencyState?.counts || {
+    total: 0,
+    pending: 0,
+    sent: 0,
+    dismissed: 0,
+    failed: 0,
+  };
+
+  const filteredHistory = useMemo(() => {
+    if (historyFilter === 'all') return allHistory;
+    if (historyFilter === 'pending_approval') {
+      return allHistory.filter((a) => a.approvalStatus === 'pending_approval');
+    }
+    if (historyFilter === 'sms_sent') {
+      return allHistory.filter(
+        (a) =>
+          a.approvalStatus === 'approved' &&
+          a.smsStatus !== 'failed' &&
+          a.smsStatus !== 'not_sent'
+      );
+    }
+    if (historyFilter === 'dismissed') {
+      return allHistory.filter((a) => a.approvalStatus === 'dismissed');
+    }
+    if (historyFilter === 'failed') {
+      return allHistory.filter((a) => a.smsStatus === 'failed');
+    }
+    return allHistory;
+  }, [allHistory, historyFilter]);
+
+  const handleApproveAndSend = async (alert) => {
+    if (!effectiveAdmin || busyAlertId) return;
+    setBusyAlertId(alert.id);
+    setFeedback(null);
+    const idempotencyKey = `approve_${alert.id}_${Date.now()}`;
+    try {
+      const res = await api.approveEmergencyAlert(
+        alert.id,
+        activeAuthToken,
+        { subscriberId: subscriber?.id },
+        idempotencyKey
+      );
+      if (res.alreadyApproved) {
+        setFeedback({
+          type: 'success',
+          text: `Emergency SMS for ${alert.locationName} was already approved and submitted (duplicate send prevented).`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          text: `Emergency SMS submitted via TextBee to ${res.log?.maskedRecipient || alert.maskedRecipient} for ${alert.locationName} (Batch ID: ${res.log?.smsBatchId || 'pending'}, Status: ${String(res.log?.providerStatus || 'dispatched').toUpperCase()}).`,
+        });
+      }
+      await onReloadEmergencyAlerts?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to dispatch emergency SMS.' });
+      await onReloadEmergencyAlerts?.();
+    } finally {
+      setBusyAlertId('');
+    }
+  };
+
+  const handleDismissAlert = async (alert) => {
+    if (!effectiveAdmin || busyAlertId) return;
+    setBusyAlertId(alert.id);
+    setFeedback(null);
+    try {
+      await api.dismissEmergencyAlert(alert.id, activeAuthToken);
+      setFeedback({
+        type: 'success',
+        text: `Alert for ${alert.locationName} dismissed without sending any SMS.`,
+      });
+      await onReloadEmergencyAlerts?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to dismiss alert.' });
+    } finally {
+      setBusyAlertId('');
+    }
+  };
+
+  const handleRetryFailed = async (alert) => {
+    if (!effectiveAdmin || busyAlertId) return;
+    setBusyAlertId(alert.id);
+    setFeedback(null);
+    try {
+      const res = await api.retryEmergencyAlert(alert.id, activeAuthToken, {
+        subscriberId: subscriber?.id,
+      });
+      setFeedback({
+        type: 'success',
+        text: `Retry submitted via TextBee for ${alert.locationName} (Batch ID: ${res.log?.smsBatchId || 'pending'}).`,
+      });
+      await onReloadEmergencyAlerts?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Retry failed.' });
+      await onReloadEmergencyAlerts?.();
+    } finally {
+      setBusyAlertId('');
+    }
+  };
+
+  const handleSyncDelivery = async () => {
+    if (!hasAnySession) return;
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      const res = await api.syncEmergencyAlertsStatus(activeAuthToken);
+      setFeedback({
+        type: res.errors?.length ? 'error' : 'success',
+        text: res.errors?.length
+          ? `Checked ${res.checkedBatches} batch(es). ${res.errors.join('; ')}`
+          : `Checked ${res.checkedBatches} TextBee batch(es); updated ${res.updatedLogs} delivery record(s).`,
+      });
+      await onReloadEmergencyAlerts?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to sync delivery status.' });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleTriggerCriticalTest = async () => {
+    if (!effectiveAdmin) return;
+    setSimLoading(true);
+    setFeedback(null);
+    try {
+      const res = await api.testCriticalSmsSimulation(Number(simStationId), activeAuthToken);
+      setFeedback({
+        type: 'success',
+        text: res.notes?.[0] || 'Critical flood alert approval request created (SMS not auto-sent).',
+      });
+      await onReloadEmergencyAlerts?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to trigger critical scenario.' });
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
+  const handleConfirmBroadcast = async () => {
+    if (!effectiveAdmin || broadcastSending) return;
+    setBroadcastSending(true);
+    setFeedback(null);
+    const idempotencyKey = `broadcast_${Date.now()}`;
+    try {
+      const res = await api.sendAdminEmergencyBroadcast(
+        {
+          confirmed: true,
+          locationName: broadcastLocationName.trim() || 'Monitored Flood Zone',
+          stationId: broadcastStationId ? Number(broadcastStationId) : undefined,
+          riskLevel: broadcastRiskLevel,
+          message: defaultComposedMessage,
+          scope: broadcastScope,
+        },
+        idempotencyKey
+      );
+      setConfirmModalOpen(false);
+      setBroadcastMessage('');
+      setFeedback({
+        type: 'success',
+        text: `Emergency broadcast processed: ${res.submittedCount} recipient(s) submitted via TextBee${res.failedCount ? `, ${res.failedCount} failed` : ''}.`,
+      });
+      await onReloadEmergencyAlerts?.();
+      await loadSubscribersForAdmin();
+    } catch (err) {
+      setConfirmModalOpen(false);
+      setFeedback({ type: 'error', text: err.message || 'Emergency broadcast failed.' });
+    } finally {
+      setBroadcastSending(false);
+    }
+  };
+
+  // =========================================================================
+  // PUBLIC USER VIEW (Strictly Read-Only Advisories & Own Notification History)
+  // =========================================================================
+  if (!effectiveAdmin) {
+    const elevatedStations = locations.filter(
+      (l) => l.current_risk_level === 'CRITICAL' || l.current_risk_level === 'HIGH'
+    );
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div
+          className="glass-panel"
+          style={{
+            padding: '22px 24px',
+            borderColor: 'var(--glass-accent-border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '14px',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.18rem', fontWeight: '900', color: 'var(--text-primary)' }}>
+              {viewKind === 'advisories' ? <Megaphone size={22} style={{ color: 'var(--risk-moderate)' }} /> : <ShieldAlert size={22} style={{ color: 'var(--accent-text)' }} />}
+              <span>{viewKind === 'advisories' ? 'PUBLIC FLOOD ADVISORIES' : 'MY EMERGENCY NOTIFICATIONS'}</span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              {viewKind === 'advisories'
+                ? 'Official published city flood advisories and active sector risk warnings.'
+                : 'Approved public emergency alerts and your personal SMS notification log.'}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToSmsSettings?.()}
+            className="glass-btn-primary"
+          >
+            <Phone size={14} />
+            My SMS Preferences
+          </button>
+        </div>
+
+        {/* Official Advisories */}
+        <section className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Megaphone size={18} style={{ color: 'var(--risk-moderate)' }} />
+            Active Public Advisories & Sector Warnings ({advisories.length + elevatedStations.length})
+          </div>
+
+          {advisories.length === 0 && elevatedStations.length === 0 ? (
+            <div className="glass-card" style={{ padding: '22px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              No severe flood advisories are currently active across monitored zones.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px' }}>
+              {advisories.map((adv) => (
+                <div key={adv.id} className="glass-card" style={{ padding: '14px', borderLeft: '4px solid var(--risk-critical)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{adv.locationName}</strong>
+                    <span className={`badge-risk ${adv.riskLevel || 'CRITICAL'}`} style={{ fontSize: '0.68rem' }}>
+                      {adv.riskLevel} ({adv.riskScore}/100)
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '6px 0' }}>{adv.message}</p>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    Issued: {formatDateTime(adv.issuedAt)}
+                  </div>
+                </div>
+              ))}
+
+              {elevatedStations.map((st) => (
+                <div key={`st-${st.id}`} className="glass-card" style={{ padding: '14px', borderLeft: `4px solid ${st.current_risk_level === 'CRITICAL' ? 'var(--risk-critical)' : 'var(--risk-high)'}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{st.name}</strong>
+                    <span className={`badge-risk ${st.current_risk_level}`} style={{ fontSize: '0.68rem' }}>
+                      {st.current_risk_level} ({Math.round(st.current_risk_score || 0)}/100)
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '6px 0' }}>
+                    Water level at {st.current_water_level_cm?.toFixed?.(1) ?? st.current_water_level_cm} cm (danger mark {st.danger_water_level_cm} cm). Exercise caution in low-lying roads.
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Read-Only Published Notification Log */}
+        <section className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Clock size={18} style={{ color: 'var(--accent-text)' }} />
+            Emergency Alert Notifications History
+          </div>
+
+          {allHistory.length === 0 ? (
+            <div className="glass-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+              No published emergency alert notifications recorded for your account yet.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ fontSize: '0.78rem' }}>
+                <thead>
+                  <tr>
+                    <th>Location</th>
+                    <th>Risk</th>
+                    <th>Condition</th>
+                    <th>Timestamp</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allHistory.map((item) => {
+                    const smsBadge = getSmsStatusBadge(item.smsStatus);
+                    return (
+                      <tr key={item.id}>
+                        <td style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{item.locationName}</td>
+                        <td className="tabular-nums" style={{ fontWeight: '800', color: 'var(--risk-critical)' }}>
+                          {item.riskScore}/100 ({item.riskLevel})
+                        </td>
+                        <td style={{ color: 'var(--text-secondary)' }}>{item.condition}</td>
+                        <td className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                          {formatDateTime(item.detectedAt)}
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.68rem',
+                              fontWeight: '800',
+                              background: smsBadge.bg,
+                              border: `1px solid ${smsBadge.border}`,
+                              color: smsBadge.color,
+                            }}
+                          >
+                            {smsBadge.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // ADMIN PANEL VIEW (Full Approval Queue + Custom Broadcast + Confirm Modal)
+  // =========================================================================
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Header Panel */}
+      <div
+        className="glass-panel"
+        style={{
+          padding: '22px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px',
+          borderColor: pendingAlerts.length > 0 ? 'rgba(239, 68, 68, 0.45)' : 'var(--glass-border)',
+        }}
+      >
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              color: pendingAlerts.length > 0 ? 'var(--risk-critical)' : 'var(--accent-text)',
+              fontWeight: '900',
+              fontSize: '1.22rem',
+              letterSpacing: '0.02em',
+            }}
+          >
+            <ShieldAlert size={22} />
+            EMERGENCY ALERT MANAGEMENT
+            {pendingAlerts.length > 0 && (
+              <span
+                className="tabular-nums"
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: '800',
+                  padding: '3px 9px',
+                  borderRadius: '6px',
+                  background: 'var(--risk-critical-bg)',
+                  border: '1px solid rgba(239, 68, 68, 0.5)',
+                  color: 'var(--risk-critical)',
+                }}
+              >
+                {pendingAlerts.length} PENDING APPROVAL
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+            Review critical station detections, compose custom emergency SMS broadcasts with mandatory confirmation, and track TextBee carrier delivery.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={handleSyncDelivery}
+            disabled={syncing}
+            className="glass-btn-secondary"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
+            {syncing ? 'Checking TextBee...' : 'Refresh Delivery Status'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToSmsSettings?.()}
+            className="glass-btn-primary"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            <Phone size={14} />
+            SMS Management
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Feedback Notice */}
+      {feedback && (
+        <div
+          role="status"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            fontSize: '0.82rem',
+            fontWeight: '600',
+            background: feedback.type === 'error' ? 'var(--risk-critical-bg)' : 'var(--risk-low-bg)',
+            border: `1px solid ${feedback.type === 'error' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.45)'}`,
+            color: feedback.type === 'error' ? 'var(--risk-critical)' : 'var(--risk-low)',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {feedback.type === 'error' ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} style={{ color: 'inherit', fontWeight: '800', fontSize: '0.75rem' }}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Summary KPI Row */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px' }}>
+        {[
+          { label: 'PENDING APPROVAL', value: counts.pending, color: 'var(--risk-critical)' },
+          { label: 'SMS SUBMITTED / SENT', value: counts.sent, color: 'var(--risk-low)' },
+          { label: 'DISMISSED ALERTS', value: counts.dismissed, color: 'var(--text-secondary)' },
+          { label: 'FAILED DISPATCHES', value: counts.failed, color: 'var(--risk-high)' },
+        ].map((item) => (
+          <div key={item.label} className="glass-panel" style={{ padding: '14px 16px' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+              {item.label}
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '1.65rem', fontWeight: '900', color: item.color, marginTop: '4px' }}>
+              {item.value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Admin Emergency SMS Composer & Broadcast Panel */}
+      <section className="glass-panel" style={{ padding: '20px', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+          <div>
+            <h2 style={{ fontSize: '0.98rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Megaphone size={18} style={{ color: 'var(--risk-critical)' }} />
+              Compose & Dispatch Emergency Alert Broadcast (TextBee)
+            </h2>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              Select affected area, customize alert message, and review recipients in the confirmation dialog before sending.
+            </div>
+          </div>
+          <span className="tabular-nums" style={{ fontSize: '0.74rem', fontWeight: '800', color: 'var(--accent-text)' }}>
+            <Users size={13} style={{ display: 'inline', marginRight: '4px' }} />
+            {eligibleSubscribers.length} Eligible Verified Recipient(s)
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+          <div>
+            <label style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+              Monitored Station (Optional Preset)
+            </label>
+            <select
+              value={broadcastStationId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setBroadcastStationId(val);
+                const found = locations.find((l) => String(l.id) === String(val));
+                if (found) setBroadcastLocationName(found.name);
+              }}
+              className="glass-input"
+            >
+              <option value="">Custom Location</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.current_risk_level || 'LOW'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+              Affected Location Name
+            </label>
+            <input
+              type="text"
+              value={broadcastLocationName}
+              onChange={(e) => setBroadcastLocationName(e.target.value)}
+              className="glass-input"
+              placeholder="Affected flood sector"
+            />
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+              Risk Classification
+            </label>
+            <select
+              value={broadcastRiskLevel}
+              onChange={(e) => setBroadcastRiskLevel(e.target.value)}
+              className="glass-input"
+            >
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+              Recipient Scope
+            </label>
+            <select
+              value={broadcastScope}
+              onChange={(e) => setBroadcastScope(e.target.value)}
+              className="glass-input"
+            >
+              <option value="all_verified">All Verified Opted-In Subscribers</option>
+              <option value="location_matched">Matched Location Subscribers</option>
+            </select>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: '12px' }}>
+          <label style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+            Emergency SMS Message Content
+          </label>
+          <textarea
+            rows={2}
+            value={broadcastMessage}
+            onChange={(e) => setBroadcastMessage(e.target.value)}
+            placeholder={defaultComposedMessage}
+            className="glass-input"
+          />
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+            Duplicate identical broadcasts within 2 minutes are automatically prevented.
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmModalOpen(true)}
+            disabled={eligibleSubscribers.length === 0}
+            style={{
+              background: '#dc2626',
+              color: '#ffffff',
+              border: '1px solid rgba(255,255,255,0.2)',
+              borderRadius: '9px',
+              padding: '9px 16px',
+              fontSize: '0.78rem',
+              fontWeight: '800',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              opacity: eligibleSubscribers.length === 0 ? 0.55 : 1,
+            }}
+          >
+            <Send size={14} />
+            Review &amp; Send Emergency Alert
+          </button>
+        </div>
+      </section>
+
+      {/* Pending Critical Alert Approval Cards */}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <h2 style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertOctagon size={18} style={{ color: 'var(--risk-critical)' }} />
+            CRITICAL FLOOD APPROVAL QUEUE ({pendingAlerts.length})
+          </h2>
+
+          {isAuthenticated && locations.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <select
+                value={simStationId}
+                onChange={(e) => setSimStationId(e.target.value)}
+                className="glass-input"
+                style={{ width: 'auto', minWidth: '200px', padding: '6px 10px', fontSize: '0.76rem' }}
+                aria-label="Select station for critical test alert"
+              >
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleTriggerCriticalTest}
+                disabled={simLoading}
+                className="glass-btn-secondary"
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <ShieldAlert size={13} />
+                {simLoading ? 'Creating...' : 'Simulate Critical Alert'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {pendingAlerts.length === 0 ? (
+          <div className="glass-panel" style={{ padding: '24px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            <ShieldCheck size={28} style={{ color: 'var(--risk-low)', margin: '0 auto 8px auto', display: 'block' }} />
+            <div style={{ fontSize: '0.92rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+              No Pending Critical Flood Approvals
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              Automatic critical station detections will queue here for administrator approval before SMS dispatch.
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
+            {pendingAlerts.map((alert) => {
+              const smsBadge = getSmsStatusBadge(alert.smsStatus);
+              const isBusy = busyAlertId === alert.id;
+              const maskedDisplay =
+                subscriber?.maskedPhone ||
+                alert.maskedRecipient ||
+                'Registered Subscribers';
+
+              return (
+                <article
+                  key={alert.id}
+                  className="glass-panel"
+                  style={{
+                    padding: '20px',
+                    borderColor: 'rgba(239, 68, 68, 0.5)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '14px',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <AlertOctagon size={18} style={{ color: 'var(--risk-critical)', flexShrink: 0 }} />
+                        <span style={{ fontSize: '0.82rem', fontWeight: '900', letterSpacing: '0.04em', color: 'var(--risk-critical)' }}>
+                          CRITICAL FLOOD CONDITION DETECTED
+                        </span>
+                      </div>
+                      <span className="badge-risk CRITICAL" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                        CRITICAL
+                      </span>
+                    </div>
+
+                    <div className="glass-card" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Location:</span>
+                        <strong style={{ color: 'var(--text-primary)', textAlign: 'right' }}>{alert.locationName}</strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Risk Score:</span>
+                        <strong className="tabular-nums" style={{ color: 'var(--risk-critical)' }}>{alert.riskScore}/100</strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                        <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>Condition:</span>
+                        <span style={{ color: 'var(--text-primary)', textAlign: 'right' }}>{alert.condition}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Time:</span>
+                        <span className="tabular-nums" style={{ color: 'var(--text-secondary)', textAlign: 'right' }}>
+                          {formatDateTime(alert.detectedAt)}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Recipient:</span>
+                        <strong className="tabular-nums" style={{ color: 'var(--accent-text)', textAlign: 'right' }}>
+                          {maskedDisplay}
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>SMS Status:</span>
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: '800',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            background: smsBadge.bg,
+                            border: `1px solid ${smsBadge.border}`,
+                            color: smsBadge.color,
+                          }}
+                        >
+                          {smsBadge.label}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleApproveAndSend(alert)}
+                      disabled={isBusy}
+                      style={{
+                        flex: 1,
+                        minWidth: '175px',
+                        background: '#dc2626',
+                        color: '#ffffff',
+                        border: '1px solid rgba(255, 255, 255, 0.2)',
+                        borderRadius: '9px',
+                        padding: '10px 14px',
+                        fontWeight: '800',
+                        fontSize: '0.78rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '7px',
+                        opacity: isBusy ? 0.65 : 1,
+                      }}
+                    >
+                      <Send size={14} />
+                      {isBusy ? 'SENDING SMS...' : 'SEND EMERGENCY SMS'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDismissAlert(alert)}
+                      disabled={isBusy}
+                      className="glass-btn-secondary"
+                      style={{ padding: '10px 14px' }}
+                    >
+                      <XCircle size={14} />
+                      DISMISS
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Emergency Alert History Section */}
+      <section className="glass-panel" style={{ padding: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+          <div>
+            <h2 style={{ fontSize: '1rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Clock size={18} style={{ color: 'var(--accent-text)' }} />
+              Emergency Alert History
+            </h2>
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              Complete audit log of critical flood detections, admin broadcasts, approvals, and TextBee delivery status.
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <Filter size={14} style={{ color: 'var(--text-muted)' }} />
+            {HISTORY_FILTERS.map((f) => {
+              const active = historyFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setHistoryFilter(f.id)}
+                  style={{
+                    background: active ? 'var(--accent-soft)' : 'var(--glass-bg-subtle)',
+                    border: `1px solid ${active ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                    color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
+                    padding: '6px 11px',
+                    borderRadius: '8px',
+                    fontSize: '0.74rem',
+                    fontWeight: active ? '800' : '600',
+                  }}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {filteredHistory.length === 0 ? (
+          <div className="glass-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+            No emergency alert records match the selected filter.
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table" style={{ fontSize: '0.78rem' }}>
+              <thead>
+                <tr>
+                  <th>Location</th>
+                  <th>Risk Score</th>
+                  <th>Date / Time</th>
+                  <th>Approval Status</th>
+                  <th>SMS Status</th>
+                  <th>Recipient</th>
+                  <th>Admin Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredHistory.map((item) => {
+                  const appBadge = getApprovalBadge(item.approvalStatus);
+                  const smsBadge = getSmsStatusBadge(item.smsStatus);
+                  const isBusy = busyAlertId === item.id;
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <div style={{ fontWeight: '700', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <MapPin size={13} style={{ color: 'var(--risk-critical)', flexShrink: 0 }} />
+                          <span>{item.locationName}</span>
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>{item.condition}</div>
+                      </td>
+                      <td className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+                        <span style={{ fontWeight: '800', color: 'var(--risk-critical)' }}>{item.riskScore}/100</span>
+                        <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>{item.riskLevel}</div>
+                      </td>
+                      <td className="tabular-nums" style={{ whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
+                        {formatDateTime(item.detectedAt)}
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '0.68rem',
+                            fontWeight: '800',
+                            background: appBadge.bg,
+                            border: `1px solid ${appBadge.border}`,
+                            color: appBadge.color,
+                          }}
+                        >
+                          {appBadge.label}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '0.68rem',
+                            fontWeight: '800',
+                            background: smsBadge.bg,
+                            border: `1px solid ${smsBadge.border}`,
+                            color: smsBadge.color,
+                          }}
+                        >
+                          {smsBadge.label}
+                        </span>
+                        {item.smsBatchId && (
+                          <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: '2px' }}>
+                            {item.smsBatchId}
+                          </div>
+                        )}
+                      </td>
+                      <td className="tabular-nums" style={{ whiteSpace: 'nowrap', fontWeight: '700' }}>
+                        {item.maskedRecipient || '—'}
+                      </td>
+                      <td>
+                        {item.approvalStatus === 'pending_approval' ? (
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveAndSend(item)}
+                              disabled={isBusy}
+                              style={{
+                                background: '#dc2626',
+                                color: '#ffffff',
+                                borderRadius: '6px',
+                                padding: '5px 9px',
+                                fontSize: '0.7rem',
+                                fontWeight: '800',
+                              }}
+                            >
+                              Send SMS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDismissAlert(item)}
+                              disabled={isBusy}
+                              className="glass-btn-secondary"
+                              style={{ padding: '5px 9px', fontSize: '0.7rem' }}
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        ) : item.smsStatus === 'failed' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRetryFailed(item)}
+                            disabled={isBusy}
+                            className="glass-btn-secondary"
+                            style={{
+                              padding: '5px 10px',
+                              fontSize: '0.7rem',
+                              color: 'var(--risk-critical)',
+                              borderColor: 'rgba(239, 68, 68, 0.45)',
+                            }}
+                          >
+                            <RotateCcw size={12} />
+                            Retry SMS
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            {item.approvedByActor || item.dismissedByActor || 'Recorded'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Subscriber SMS Preferences Review (Masked Phones Only) */}
+      <section className="glass-panel" style={{ padding: '20px' }}>
+        <div style={{ fontSize: '0.92rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Users size={16} style={{ color: 'var(--accent-text)' }} />
+          Registered SMS Subscribers Policy Summary ({adminSubscribers.length})
+        </div>
+        {adminSubscribers.length === 0 ? (
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>No SMS subscribers registered yet.</div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
+            {adminSubscribers.map((sub) => (
+              <div key={sub.id} className="glass-card" style={{ padding: '10px 12px', fontSize: '0.75rem' }}>
+                <div style={{ fontWeight: '800', color: 'var(--text-primary)' }}>{sub.name}</div>
+                <div className="tabular-nums" style={{ color: 'var(--accent-text)', fontWeight: '700' }}>{sub.maskedPhone}</div>
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem', marginTop: '3px' }}>
+                  {sub.verified ? 'Verified' : 'Unverified'} • {sub.enabled ? 'Alerts ON' : 'Paused'} •{' '}
+                  {sub.subscriptions?.length || 0} zone(s)
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* CONFIRM EMERGENCY ALERT MODAL */}
+      {confirmModalOpen && (
+        <div className="modal-overlay" onClick={() => !broadcastSending && setConfirmModalOpen(false)}>
+          <div className="modal-content" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--risk-critical)' }}>
+                <AlertOctagon size={19} />
+                <span>CONFIRM EMERGENCY ALERT</span>
+              </div>
+              <button type="button" onClick={() => !broadcastSending && setConfirmModalOpen(false)} style={{ color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.82rem' }}>
+              <div className="glass-card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div><strong>Affected Location:</strong> {broadcastLocationName}</div>
+                <div><strong>Risk Classification:</strong> <span style={{ color: 'var(--risk-critical)', fontWeight: '800' }}>{broadcastRiskLevel}</span></div>
+                <div><strong>Verified Recipients:</strong> <span className="tabular-nums" style={{ fontWeight: '800' }}>{eligibleSubscribers.length}</span> subscriber(s)</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.73rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Exact SMS Dispatch Message:
+                </div>
+                <div className="glass-card" style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text-primary)', lineHeight: '1.45' }}>
+                  {defaultComposedMessage}
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                disabled={broadcastSending}
+                onClick={() => setConfirmModalOpen(false)}
+                className="glass-btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={broadcastSending || eligibleSubscribers.length === 0}
+                onClick={handleConfirmBroadcast}
+                style={{
+                  background: '#dc2626',
+                  color: '#ffffff',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '0.78rem',
+                  fontWeight: '800',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Send size={14} />
+                {broadcastSending ? 'Dispatching...' : 'CONFIRM & SEND SMS'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -13,7 +13,7 @@ export default function ThreatList({ threats = [] }) {
         color: 'var(--text-muted)'
       }}>
         <CheckCircle size={24} style={{ color: 'var(--risk-low)', marginBottom: '0.4rem' }} />
-        <div style={{ fontSize: '0.88rem', fontWeight: '500', color: '#fff' }}>No Active Threat Conditions</div>
+        <div style={{ fontSize: '0.88rem', fontWeight: '500', color: 'var(--text-primary)' }}>No Active Threat Conditions</div>
         <div style={{ fontSize: '0.78rem' }}>Automated threat detector is monitoring all stations in normal status.</div>
       </div>
     );

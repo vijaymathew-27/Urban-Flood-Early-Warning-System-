@@ -1,19 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   Sliders,
-  Play,
   RotateCcw,
-  AlertTriangle,
-  CloudRain,
-  Droplets,
-  Layers,
-  ArrowRight,
   TrendingUp,
-  ShieldAlert,
-  Compass,
   CheckCircle2,
-  Calendar,
-  Clock
+  Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -78,7 +69,7 @@ export default function WhatIfSimulatorView({
   onSyncWithDigitalTwin = () => {},
 }) {
   const [selectedScenarioId, setSelectedScenarioId] = useState('extreme_cloudburst');
-  
+
   // Scenario Parameters
   const [rainfallRate, setRainfallRate] = useState(70);
   const [rainfallDuration, setRainfallDuration] = useState(2.5);
@@ -125,31 +116,43 @@ export default function WhatIfSimulatorView({
 
   const getRiskBadgeColor = (category) => {
     switch (category) {
-      case 'CRITICAL': return { bg: 'rgba(239, 68, 68, 0.2)', border: '#ef4444', text: '#ef4444' };
-      case 'HIGH': return { bg: 'rgba(249, 115, 22, 0.2)', border: '#f97316', text: '#f97316' };
-      case 'MODERATE': return { bg: 'rgba(234, 179, 8, 0.2)', border: '#eab308', text: '#eab308' };
-      default: return { bg: 'rgba(34, 197, 94, 0.2)', border: '#22c55e', text: '#22c55e' };
+      case 'CRITICAL': return { background: 'var(--risk-critical-bg)', borderColor: 'var(--risk-critical)', color: 'var(--risk-critical)' };
+      case 'HIGH': return { background: 'var(--risk-high-bg)', borderColor: 'var(--risk-high)', color: 'var(--risk-high)' };
+      case 'MODERATE': return { background: 'var(--risk-moderate-bg)', borderColor: 'var(--risk-moderate)', color: 'var(--risk-moderate)' };
+      default: return { background: 'var(--risk-low-bg)', borderColor: 'var(--risk-low)', color: 'var(--risk-low)' };
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      
       {/* Top Banner */}
-      <div style={{ background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 11, 19, 0.98))', border: '1px solid rgba(0, 245, 255, 0.3)', borderRadius: '16px', padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+      <div
+        className="glass-panel"
+        style={{
+          border: '1px solid var(--glass-accent-border)',
+          padding: '22px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px',
+        }}
+      >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#00f5ff', fontWeight: '800', fontSize: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-text)', fontWeight: '800', fontSize: '1.2rem' }}>
             <Sliders size={22} />
             WHAT-IF FLOOD SCENARIO SIMULATOR
           </div>
-          <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: '4px' }}>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
             Model catastrophic precipitation, culvert silting, and rapid surge dynamics in real-time.
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <button
+            type="button"
             onClick={() => applyPredefinedScenario(PREDEFINED_SCENARIOS[0])}
-            style={{ background: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.2)', color: '#fff', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}
+            className="glass-btn-secondary"
+            style={{ whiteSpace: 'nowrap' }}
           >
             <RotateCcw size={14} /> Reset Baseline
           </button>
@@ -158,33 +161,33 @@ export default function WhatIfSimulatorView({
 
       {/* Predefined Scenarios Selector Grid */}
       <div>
-        <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#e2e8f0', marginBottom: '10px' }}>
+        <div style={{ fontSize: '0.84rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '10px' }}>
           SELECT PREDEFINED DISASTER BENCHMARK:
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
           {PREDEFINED_SCENARIOS.map((sc) => {
             const isSelected = selectedScenarioId === sc.id;
             return (
               <div
                 key={sc.id}
                 onClick={() => applyPredefinedScenario(sc)}
+                className="glass-panel"
                 style={{
-                  background: isSelected ? 'rgba(0, 245, 255, 0.12)' : 'rgba(15, 23, 42, 0.75)',
-                  border: isSelected ? '1px solid #00f5ff' : '1px solid rgba(255, 255, 255, 0.1)',
+                  background: isSelected ? 'var(--accent-soft)' : 'var(--glass-bg)',
+                  border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--glass-border)',
                   borderRadius: '12px',
                   padding: '14px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  boxShadow: isSelected ? '0 0 16px rgba(0, 245, 255, 0.2)' : 'none'
+                  boxShadow: isSelected ? '0 0 16px var(--accent-glow)' : 'var(--glass-shadow)',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <div style={{ fontWeight: '700', fontSize: '0.88rem', color: isSelected ? '#00f5ff' : '#fff' }}>
+                  <div style={{ fontWeight: '800', fontSize: '0.88rem', color: isSelected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                     {sc.title}
                   </div>
-                  {isSelected && <CheckCircle2 size={16} color="#00f5ff" />}
+                  {isSelected && <CheckCircle2 size={16} style={{ color: 'var(--accent-text)' }} />}
                 </div>
-                <div style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: '1.4' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
                   {sc.desc}
                 </div>
               </div>
@@ -194,19 +197,18 @@ export default function WhatIfSimulatorView({
       </div>
 
       {/* Interactive Controls & Live Projection Output */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
-        
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
         {/* Scenario Parameter Sliders */}
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '20px' }}>
-          <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sliders size={18} color="#00f5ff" /> Hydraulic Input Parameters
+        <div className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Sliders size={18} style={{ color: 'var(--accent-text)' }} /> Hydraulic Input Parameters
           </div>
 
           {/* Rainfall Intensity */}
           <div style={{ marginBottom: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
               <span>Rainfall Intensity:</span>
-              <span style={{ fontWeight: '700', color: '#00f5ff' }}>{rainfallRate} mm/h</span>
+              <span className="tabular-nums" style={{ fontWeight: '800', color: 'var(--accent-text)' }}>{rainfallRate} mm/h</span>
             </div>
             <input
               type="range"
@@ -218,15 +220,15 @@ export default function WhatIfSimulatorView({
                 setSelectedScenarioId('custom');
                 setRainfallRate(parseFloat(e.target.value));
               }}
-              style={{ width: '100%', accentColor: '#00f5ff' }}
+              style={{ width: '100%', accentColor: 'var(--accent-primary)' }}
             />
           </div>
 
           {/* Rainfall Duration */}
           <div style={{ marginBottom: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
               <span>Rainfall Duration:</span>
-              <span style={{ fontWeight: '700', color: '#00f5ff' }}>{rainfallDuration} hours</span>
+              <span className="tabular-nums" style={{ fontWeight: '800', color: 'var(--accent-text)' }}>{rainfallDuration} hours</span>
             </div>
             <input
               type="range"
@@ -238,15 +240,15 @@ export default function WhatIfSimulatorView({
                 setSelectedScenarioId('custom');
                 setRainfallDuration(parseFloat(e.target.value));
               }}
-              style={{ width: '100%', accentColor: '#00f5ff' }}
+              style={{ width: '100%', accentColor: 'var(--accent-primary)' }}
             />
           </div>
 
           {/* Drainage Blockage */}
           <div style={{ marginBottom: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
               <span>Drainage Silt / Trash Blockage:</span>
-              <span style={{ fontWeight: '700', color: drainageBlockage > 50 ? '#ef4444' : '#eab308' }}>{drainageBlockage}%</span>
+              <span className="tabular-nums" style={{ fontWeight: '800', color: drainageBlockage > 50 ? 'var(--risk-critical)' : 'var(--risk-moderate)' }}>{drainageBlockage}%</span>
             </div>
             <input
               type="range"
@@ -258,15 +260,15 @@ export default function WhatIfSimulatorView({
                 setSelectedScenarioId('custom');
                 setDrainageBlockage(parseFloat(e.target.value));
               }}
-              style={{ width: '100%', accentColor: drainageBlockage > 50 ? '#ef4444' : '#eab308' }}
+              style={{ width: '100%', accentColor: drainageBlockage > 50 ? 'var(--risk-critical)' : 'var(--risk-moderate)' }}
             />
           </div>
 
           {/* Initial Water Level */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
               <span>Baseline River/Canal Water Level:</span>
-              <span style={{ fontWeight: '700', color: '#00f5ff' }}>{initialWaterLevel} m</span>
+              <span className="tabular-nums" style={{ fontWeight: '800', color: 'var(--accent-text)' }}>{initialWaterLevel} m</span>
             </div>
             <input
               type="range"
@@ -278,45 +280,47 @@ export default function WhatIfSimulatorView({
                 setSelectedScenarioId('custom');
                 setInitialWaterLevel(parseFloat(e.target.value));
               }}
-              style={{ width: '100%', accentColor: '#00f5ff' }}
+              style={{ width: '100%', accentColor: 'var(--accent-primary)' }}
             />
           </div>
         </div>
 
         {/* Projected Risk Outcome */}
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <TrendingUp size={18} color="#00f5ff" /> Projected Scenario Impact
+            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <TrendingUp size={18} style={{ color: 'var(--accent-text)' }} /> Projected Scenario Impact {loading ? '(Updating...)' : ''}
             </div>
 
             {simResults && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '18px' }}>
-                <div style={{ background: 'rgba(6, 11, 19, 0.65)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>PREDICTED RISK SCORE</div>
-                  <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#00f5ff', marginTop: '4px' }}>
+                <div className="glass-card" style={{ padding: '14px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700' }}>PREDICTED RISK SCORE</div>
+                  <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-text)', marginTop: '4px' }}>
                     {simResults.predicted_risk_score} / 100
                   </div>
                   <div style={{ marginTop: '6px' }}>
-                    <span style={{
-                      ...getRiskBadgeColor(simResults.risk_category),
-                      padding: '3px 8px',
-                      borderRadius: '6px',
-                      fontSize: '0.72rem',
-                      fontWeight: '700',
-                      border: `1px solid ${getRiskBadgeColor(simResults.risk_category).border}`
-                    }}>
+                    <span
+                      style={{
+                        ...getRiskBadgeColor(simResults.risk_category),
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '0.72rem',
+                        fontWeight: '800',
+                        border: `1px solid ${getRiskBadgeColor(simResults.risk_category).borderColor}`,
+                      }}
+                    >
                       {simResults.risk_category} RISK
                     </span>
                   </div>
                 </div>
 
-                <div style={{ background: 'rgba(6, 11, 19, 0.65)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>ESTIMATED WATER DEPTH</div>
-                  <div style={{ fontSize: '1.6rem', fontWeight: '800', color: simResults.estimated_inundation_depth_cm > 40 ? '#ef4444' : '#f97316', marginTop: '4px' }}>
+                <div className="glass-card" style={{ padding: '14px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700' }}>ESTIMATED WATER DEPTH</div>
+                  <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: '800', color: simResults.estimated_inundation_depth_cm > 40 ? 'var(--risk-critical)' : 'var(--risk-high)', marginTop: '4px' }}>
                     {simResults.estimated_inundation_depth_cm} cm
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '6px' }}>
+                  <div className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '6px' }}>
                     Peak Level: {simResults.peak_water_level_m}m
                   </div>
                 </div>
@@ -325,54 +329,64 @@ export default function WhatIfSimulatorView({
 
             {/* Affected Roads */}
             <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#94a3b8', marginBottom: '8px' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '8px' }}>
                 POTENTIALLY IMPASSABLE ROADS:
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {simResults?.affected_roads?.length > 0 ? (
                   simResults.affected_roads.map((r, idx) => (
-                    <div key={idx} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', padding: '8px 12px', borderRadius: '8px', fontSize: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: '600', color: '#e2e8f0' }}>{r.name}</span>
-                      <span style={{ color: '#ef4444', fontWeight: '700' }}>{r.status}</span>
+                    <div key={idx} style={{ background: 'var(--risk-critical-bg)', border: '1px solid rgba(239, 68, 68, 0.35)', padding: '8px 12px', borderRadius: '8px', fontSize: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{r.name}</span>
+                      <span style={{ color: 'var(--risk-critical)', fontWeight: '800' }}>{r.status}</span>
                     </div>
                   ))
                 ) : (
-                  <div style={{ color: '#22c55e', fontSize: '0.75rem' }}>✓ All major arterials predicted clear.</div>
+                  <div style={{ color: 'var(--risk-low)', fontSize: '0.75rem', fontWeight: '600' }}>✓ All major arterials predicted clear.</div>
                 )}
               </div>
             </div>
           </div>
 
-          <div style={{ fontSize: '0.7rem', color: '#64748b', fontStyle: 'italic', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '10px' }}>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontStyle: 'italic', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
             * Academic illustrative model: Inundation depths are parameterized mathematical estimations.
           </div>
         </div>
-
       </div>
 
       {/* Risk Progression Timeline Chart */}
       {simResults?.timeline && (
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '20px' }}>
-          <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Clock size={18} color="#00f5ff" /> 6-Hour Predictive Inundation Timeline
+        <div className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Clock size={18} style={{ color: 'var(--accent-text)' }} /> 6-Hour Predictive Inundation Timeline
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
             {simResults.timeline.map((step) => (
-              <div key={step.hour} style={{ background: 'rgba(6, 11, 19, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '10px', padding: '12px', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#00f5ff', marginBottom: '4px' }}>
+              <div key={step.hour} className="glass-card" style={{ padding: '12px', textAlign: 'center' }}>
+                <div className="tabular-nums" style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--accent-text)', marginBottom: '4px' }}>
                   +{step.hour}h 00m
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Rain: {step.rainfall_rate_mmh} mm/h</div>
-                <div style={{ fontSize: '0.95rem', fontWeight: '800', color: step.inundation_depth_cm > 40 ? '#ef4444' : (step.inundation_depth_cm > 10 ? '#f97316' : '#22c55e'), margin: '4px 0' }}>
+                <div className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Rain: {step.rainfall_rate_mmh} mm/h
+                </div>
+                <div
+                  className="tabular-nums"
+                  style={{
+                    fontSize: '0.95rem',
+                    fontWeight: '800',
+                    color: step.inundation_depth_cm > 40 ? 'var(--risk-critical)' : step.inundation_depth_cm > 10 ? 'var(--risk-high)' : 'var(--risk-low)',
+                    margin: '4px 0',
+                  }}
+                >
                   {step.inundation_depth_cm} cm
                 </div>
-                <div style={{ fontSize: '0.68rem', color: '#cbd5e1' }}>Risk: {step.risk_score}</div>
+                <div className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                  Risk: {step.risk_score}
+                </div>
               </div>
             ))}
           </div>
         </div>
       )}
-
     </div>
   );
 }

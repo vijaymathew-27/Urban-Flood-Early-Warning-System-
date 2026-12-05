@@ -1,0 +1,22 @@
+{
+  "bootstrapCompleted": false,
+  "users": {
+    "DejLdUhSuJcevGmVgRXD5bIyndv2": {
+      "uid": "DejLdUhSuJcevGmVgRXD5bIyndv2",
+      "email": "vijmat2710@gmail.com",
+      "displayName": "S Vijay",
+      "photoURL": "https://lh3.googleusercontent.com/a/ACg8ocKTDE5yCLQNuaxIeBjrSkW10jHGUCN6YQkDJoPnT6_z9ye7QBQ=s96-c",
+      "providerId": "google.com",
+      "emailVerified": true,
+      "role": "user",
+      "accountStatus": "active",
+      "createdAt": "2026-12-05T09:26:28.617Z",
+      "updatedAt": "2026-12-05T10:01:29.191Z",
+      "lastLoginAt": "2026-12-05T09:26:29.583Z",
+      "lastActivityAt": "2026-12-05T10:01:29.191Z",
+      "promotedBy": null,
+      "promotedAt": null
+    }
+  },
+  "auditEvents": []
+}

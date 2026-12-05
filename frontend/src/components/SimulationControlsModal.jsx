@@ -145,7 +145,7 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       {getScenarioIcon(sc.id)}
-                      <span style={{ fontWeight: '600', fontSize: '0.88rem', color: '#fff' }}>{sc.name}</span>
+                      <span style={{ fontWeight: '600', fontSize: '0.88rem', color: 'var(--text-primary)' }}>{sc.name}</span>
                     </div>
                     <span className={`badge-risk ${sc.severity}`} style={{ fontSize: '0.65rem' }}>
                       {sc.severity}
@@ -175,10 +175,10 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
           </div>
 
           {/* Optional Pinpoint Station Selector */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.85rem', marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ background: 'var(--glass-bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.85rem', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#fff' }}>Target Specific Monitoring Station (Optional)</div>
+                <div style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-primary)' }}>Target Specific Monitoring Station (Optional)</div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Used by scenario injection and area impact estimate</div>
               </div>
               <select
@@ -197,13 +197,13 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
             </div>
           </div>
 
-          <section style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, padding: '1rem', marginBottom: '1rem', background: 'rgba(15, 23, 42, 0.45)' }}>
+          <section style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, padding: '1rem', marginBottom: '1rem', background: 'var(--glass-bg-subtle)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
-              <Activity size={17} style={{ color: '#38bdf8' }} />
-              <strong style={{ color: '#fff', fontSize: '0.9rem' }}>Affected Area Impact Simulation</strong>
+              <Activity size={17} style={{ color: 'var(--accent-text)' }} />
+              <strong style={{ color: 'var(--text-primary)', fontSize: '0.9rem' }}>Affected Area Impact Simulation</strong>
             </div>
             <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', margin: '0 0 0.8rem' }}>Estimate relative exposure for the selected monitored area. This is a screening model, not a forecast of real damage.</p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.65rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.65rem' }}>
               {[
                 ['rainfall_rate_mm_h', 'Rainfall (mm/h)', 0, 500],
                 ['cumulative_3h_mm', '3h rain (mm)', 0, 1500],
@@ -220,14 +220,14 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
                 {impactLoading ? 'Estimating…' : 'Estimate Impact'}
               </button>
             </div>
-            {impactError && <div style={{ color: '#fca5a5', fontSize: '0.76rem', marginTop: '0.65rem' }}>{impactError}</div>}
+            {impactError && <div style={{ color: 'var(--risk-critical)', fontSize: '0.76rem', marginTop: '0.65rem' }}>{impactError}</div>}
             {impactResult && (
-              <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: 6, background: 'rgba(2, 132, 199, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+              <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: 6, background: 'var(--accent-soft)', border: '1px solid var(--glass-accent-border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <strong style={{ color: '#fff' }}>{impactResult.location_name} · Impact {impactResult.impact_index}/100</strong>
+                  <strong style={{ color: 'var(--text-primary)' }}>{impactResult.location_name} · Impact {impactResult.impact_index}/100</strong>
                   <span className={`badge-risk ${impactResult.impact_level}`}>{impactResult.impact_level}</span>
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#cbd5e1', marginTop: '0.4rem' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.4rem' }}>
                   Flood risk {impactResult.risk_score}/100 ({impactResult.risk_level}) · Estimated exposed area {impactResult.estimated_exposed_area_km2} of {impactResult.affected_area_km2} km² ({impactResult.estimated_exposed_area_pct}%) · {impactResult.proxy_exposure_units} proxy exposure units
                 </div>
                 <ul style={{ fontSize: '0.68rem', color: 'var(--text-muted)', paddingLeft: '1.1rem', margin: '0.6rem 0 0' }}>
@@ -248,9 +248,9 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
                 borderRadius: '6px',
                 fontSize: '0.82rem',
                 marginBottom: '1rem',
-                background: statusType === 'success' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                background: statusType === 'success' ? 'var(--risk-low-bg)' : 'var(--risk-critical-bg)',
                 border: `1px solid ${statusType === 'success' ? 'var(--risk-low)' : 'var(--risk-critical)'}`,
-                color: statusType === 'success' ? '#6ee7b7' : '#fca5a5',
+                color: statusType === 'success' ? 'var(--risk-low)' : 'var(--risk-critical)',
               }}
             >
               {statusType === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
@@ -264,7 +264,7 @@ export default function SimulationControlsModal({ isOpen, onClose, onScenarioTri
             className="btn-secondary"
             onClick={handleReset}
             disabled={loading}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#94a3b8' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)' }}
           >
             <RotateCcw size={14} />
             <span>Reset All Stations to Dry Baseline</span>

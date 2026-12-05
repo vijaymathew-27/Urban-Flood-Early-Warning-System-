@@ -1,4 +1,5 @@
 // Centralized API client for Urban Flood Early Warning System
+import { getCurrentFirebaseToken } from './firebase';
 
 // Configurable API base URL: defaults to empty string in development (proxied by Vite)
 // In production on Vercel, set VITE_API_BASE_URL to your backend host (e.g., https://your-backend.onrender.com)
@@ -20,21 +21,57 @@ function resolveUrl(endpoint) {
   return `${BACKEND_BASE}${cleanEndpoint}`;
 }
 
-async function fetchJson(endpoint, options = {}) {
+function isJwtToken(value) {
+  return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(String(value || '').trim());
+}
+
+async function buildAuthHeaders(customHeaders = {}, forceRefreshFirebase = false) {
+  const merged = {
+    'Content-Type': 'application/json',
+    ...customHeaders,
+  };
+
+  const rawAuth = merged.Authorization || merged.authorization;
+  if (typeof rawAuth === 'string' && rawAuth.startsWith('Bearer ')) {
+    const passedToken = rawAuth.slice(7).trim();
+    if (passedToken && !isJwtToken(passedToken) && !merged['X-Sms-Session']) {
+      merged['X-Sms-Session'] = passedToken;
+    }
+  }
+
+  const firebaseToken = await getCurrentFirebaseToken(forceRefreshFirebase);
+  if (firebaseToken) {
+    merged.Authorization = `Bearer ${firebaseToken}`;
+  }
+
+  return merged;
+}
+
+async function fetchJson(endpoint, options = {}, hasRetriedAuth = false) {
   const url = resolveUrl(endpoint);
   try {
+    const { headers: customHeaders, ...restOptions } = options;
+    const headers = await buildAuthHeaders(customHeaders, hasRetriedAuth);
+
     const res = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-      ...options,
+      ...restOptions,
+      headers,
     });
+
+    if (res.status === 401 && !hasRetriedAuth) {
+      const refreshedToken = await getCurrentFirebaseToken(true);
+      if (refreshedToken) {
+        return fetchJson(endpoint, options, true);
+      }
+    }
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       const message = errBody.detail || errBody.message || `HTTP Error ${res.status}`;
-      throw new Error(message);
+      const error = new Error(message);
+      error.status = res.status;
+      error.code = errBody.code || '';
+      throw error;
     }
 
     return await res.json();
@@ -46,6 +83,47 @@ async function fetchJson(endpoint, options = {}) {
 
 export const api = {
   getHealth: () => fetchJson('/health'),
+  getBootstrapStatus: () => fetchJson(`${API_BASE}/auth/bootstrap-status`),
+  bootstrapInitialAdmin: (secret = '') =>
+    fetchJson(`${API_BASE}/auth/bootstrap-admin`, {
+      method: 'POST',
+      body: JSON.stringify({ secret }),
+    }),
+  getAuthMe: () => fetchJson(`${API_BASE}/auth/me`),
+  updateAuthMe: (payload) =>
+    fetchJson(`${API_BASE}/auth/me`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getAdminOverview: () => fetchJson(`${API_BASE}/admin/overview`),
+  getAdminUsers: (query = '') =>
+    fetchJson(`${API_BASE}/admin/users${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+  updateAdminUserStatus: (uid, status) =>
+    fetchJson(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  updateAdminUserRole: (uid, role) =>
+    fetchJson(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  getAdminSubscribers: () => fetchJson(`${API_BASE}/admin/subscribers`),
+  sendAdminEmergencyBroadcast: (payload, idempotencyKey) =>
+    fetchJson(`${API_BASE}/admin/emergency-broadcast`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {},
+      body: JSON.stringify(payload),
+    }),
+  getAdminSettings: () => fetchJson(`${API_BASE}/admin/settings`),
+  updateAdminSettings: (payload) =>
+    fetchJson(`${API_BASE}/admin/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getAdminAuditLogs: () => fetchJson(`${API_BASE}/admin/audit-logs`),
+  getUserOverview: () => fetchJson(`${API_BASE}/user/overview`),
+  getPublicAdvisories: () => fetchJson(`${API_BASE}/advisories`),
   getDashboardSummary: () => fetchJson(`${API_BASE}/dashboard/summary`),
   getLocations: () => fetchJson(`${API_BASE}/locations`),
   getRiskAssessments: () => fetchJson(`${API_BASE}/risk`),
@@ -122,13 +200,29 @@ export const api = {
   }),
   searchLocations: (query) => fetchJson(`${API_BASE}/intelligence/geocode?q=${encodeURIComponent(query)}`),
   reverseGeocode: (lat, lon) => fetchJson(`${API_BASE}/intelligence/reverse-geocode?lat=${lat}&lon=${lon}`),
-  getLiveGpsAnalysis: (lat, lon, accuracy = null) => {
+  getLiveGpsAnalysis: (lat, lon, accuracy = null, source = 'live_gps') => {
     const params = new URLSearchParams();
     params.append('lat', lat);
     params.append('lon', lon);
     if (accuracy !== null && accuracy !== undefined) params.append('accuracy', accuracy);
+    if (source) params.append('source', source);
     return fetchJson(`${API_BASE}/intelligence/live-gps-analysis?${params.toString()}`);
   },
+  assessLocation: ({ latitude, longitude, accuracy = null, name = '', source = 'map_selection' }) =>
+    fetchJson(`${API_BASE}/location/assess`, {
+      method: 'POST',
+      body: JSON.stringify({ latitude, longitude, accuracy, name, source }),
+    }),
+  getUserPreferences: (profileId = 'default') =>
+    fetchJson(`${API_BASE}/user/preferences`, {
+      headers: profileId ? { 'X-Preference-Profile': profileId } : {},
+    }),
+  saveUserPreferences: (preferences, profileId = 'default') =>
+    fetchJson(`${API_BASE}/user/preferences`, {
+      method: 'PUT',
+      headers: profileId ? { 'X-Preference-Profile': profileId } : {},
+      body: JSON.stringify(preferences),
+    }),
   getUserMonitoredLocations: () => fetchJson(`${API_BASE}/intelligence/user-locations`),
   addUserMonitoredLocation: (payload) => fetchJson(`${API_BASE}/intelligence/user-locations`, {
     method: 'POST',
@@ -142,7 +236,15 @@ export const api = {
     body: JSON.stringify({ query, location_id: locationId }),
   }),
   getSatelliteScenes: () => fetchJson(`${API_BASE}/intelligence/satellite/scenes`),
-  getCommunityReports: (statusFilter) => fetchJson(`${API_BASE}/intelligence/community/reports${statusFilter ? `?status_filter=${statusFilter}` : ''}`),
+  getCommunityReports: (statusFilter) =>
+    fetchJson(`${API_BASE}/intelligence/community/reports${statusFilter ? `?status_filter=${statusFilter}` : ''}`),
+  getCommunityReportsScoped: (scope = 'public', statusFilter = '') => {
+    const params = new URLSearchParams();
+    if (scope) params.append('scope', scope);
+    if (statusFilter) params.append('status_filter', statusFilter);
+    const qs = params.toString();
+    return fetchJson(`${API_BASE}/intelligence/community/reports${qs ? `?${qs}` : ''}`);
+  },
   submitCommunityReport: (payload) => fetchJson(`${API_BASE}/intelligence/community/reports`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -156,4 +258,127 @@ export const api = {
   getRankedHotspots: () => fetchJson(`${API_BASE}/intelligence/hotspots`),
   getHistoricalEvents: () => fetchJson(`${API_BASE}/intelligence/history/events`),
   getAdminSystemOverview: () => fetchJson(`${API_BASE}/intelligence/admin/system-overview`),
+
+  // TextBee Automatic SMS Flood Alert Endpoints
+  getSmsCountryCodes: () => fetchJson(`${API_BASE}/sms/country-codes`),
+  getSmsAuthStatus: (token) =>
+    fetchJson(`${API_BASE}/sms/auth/status`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  claimSmsAdminPasscode: (passcode) =>
+    fetchJson(`${API_BASE}/sms/auth/admin-claim`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+  loginSmsAdminPasscode: (passcode) =>
+    fetchJson(`${API_BASE}/sms/auth/admin-login`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+  registerSmsSubscriber: (payload, token) =>
+    fetchJson(`${API_BASE}/sms/register`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  requestSmsVerificationOtp: (subscriberId, token) =>
+    fetchJson(`${API_BASE}/sms/verify/request`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify({ subscriberId }),
+    }),
+  confirmSmsVerificationOtp: (subscriberId, code, token) =>
+    fetchJson(`${API_BASE}/sms/verify/confirm`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify({ subscriberId, code }),
+    }),
+  getSmsProfile: (token) =>
+    fetchJson(`${API_BASE}/sms/profile`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  updateSmsProfile: (payload, token) =>
+    fetchJson(`${API_BASE}/sms/profile`, {
+      method: 'PUT',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  addSmsSubscription: (payload, token) =>
+    fetchJson(`${API_BASE}/sms/subscriptions`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  removeSmsSubscription: (subId, token) =>
+    fetchJson(`${API_BASE}/sms/subscriptions/${encodeURIComponent(subId)}`, {
+      method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  getSmsDashboard: (token) =>
+    fetchJson(`${API_BASE}/sms/dashboard`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  checkSmsGatewayHealth: (token) =>
+    fetchJson(`${API_BASE}/sms/gateway-check`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  sendTestSms: (payload, token) =>
+    fetchJson(`${API_BASE}/sms/test-sms`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  testCriticalSmsSimulation: (stationId, token) =>
+    fetchJson(`${API_BASE}/sms/test-critical-simulation`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify({ stationId }),
+    }),
+  syncSmsDeliveryStatus: (token) =>
+    fetchJson(`${API_BASE}/sms/sync-status`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  updateSmsConfig: (payload, token) =>
+    fetchJson(`${API_BASE}/sms/config`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  logoutSmsSession: (token) =>
+    fetchJson(`${API_BASE}/sms/logout`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+
+  // Smart Emergency Flood Alert Approval System
+  getEmergencyAlerts: (token, filter = 'all') =>
+    fetchJson(`${API_BASE}/emergency-alerts?filter=${encodeURIComponent(filter)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  approveEmergencyAlert: (alertId, token, payload = {}, idempotencyKey) =>
+    fetchJson(`${API_BASE}/emergency-alerts/${encodeURIComponent(alertId)}/approve`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {}),
+      },
+      body: JSON.stringify(payload),
+    }),
+  dismissEmergencyAlert: (alertId, token) =>
+    fetchJson(`${API_BASE}/emergency-alerts/${encodeURIComponent(alertId)}/dismiss`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  retryEmergencyAlert: (alertId, token, payload = {}) =>
+    fetchJson(`${API_BASE}/emergency-alerts/${encodeURIComponent(alertId)}/retry`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(payload),
+    }),
+  syncEmergencyAlertsStatus: (token) =>
+    fetchJson(`${API_BASE}/emergency-alerts/sync-status`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
 };

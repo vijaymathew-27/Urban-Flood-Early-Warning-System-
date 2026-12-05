@@ -1,17 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ShieldAlert,
-  Activity,
-  Cpu,
-  Users,
-  AlertOctagon,
   CheckCircle2,
-  Clock,
   Terminal,
   Server,
-  Database,
   Building,
-  School
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -45,37 +37,64 @@ export default function AdminCommandCentreView() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      
       {/* Top Operations Header */}
-      <div style={{ background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 11, 19, 0.98))', border: '1px solid rgba(0, 245, 255, 0.3)', borderRadius: '16px', padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+      <div
+        className="glass-panel"
+        style={{
+          border: '1px solid var(--glass-accent-border)',
+          padding: '22px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px',
+        }}
+      >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#00f5ff', fontWeight: '800', fontSize: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-text)', fontWeight: '800', fontSize: '1.2rem' }}>
             <Server size={22} />
             ADMIN DISASTER COMMAND & OPERATIONS CENTRE
           </div>
-          <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: '4px' }}>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
             Mission critical status, telemetry pipelines, infrastructure vulnerability exposure, and audit logs.
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(34, 197, 94, 0.15)', border: '1px solid #22c55e', color: '#22c55e', padding: '6px 14px', borderRadius: '8px', fontSize: '0.78rem', fontWeight: '700' }}>
-          <CheckCircle2 size={16} /> ALL SYSTEMS OPERATIONAL
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: 'var(--risk-low-bg)',
+            border: '1px solid var(--risk-low)',
+            color: 'var(--risk-low)',
+            padding: '6px 14px',
+            borderRadius: '8px',
+            fontSize: '0.78rem',
+            fontWeight: '800',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <CheckCircle2 size={16} />
+          {loading ? 'SYNCHRONIZING...' : 'ALL SYSTEMS OPERATIONAL'}
         </div>
       </div>
 
       {/* System Telemetry Stats Grid */}
       {overview?.stats && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
           {[
-            { label: 'MONITORED STATIONS', val: overview.stats.monitored_stations, color: '#00f5ff' },
-            { label: 'ACTIVE CRISIS THREATS', val: overview.stats.active_threat_events, color: overview.stats.active_threat_events > 0 ? '#ef4444' : '#22c55e' },
-            { label: 'PENDING CITIZEN REPORTS', val: overview.stats.pending_citizen_reports, color: '#eab308' },
-            { label: 'OPEN-METEO FEED', val: overview.stats.open_meteo_link, color: '#00f5ff' },
-            { label: 'RADAR SAR CONSTELLATION', val: overview.stats.radar_satellite_feed, color: '#22c55e' },
+            { label: 'MONITORED STATIONS', val: overview.stats.monitored_stations, color: 'var(--accent-text)' },
+            { label: 'ACTIVE CRISIS THREATS', val: overview.stats.active_threat_events, color: overview.stats.active_threat_events > 0 ? 'var(--risk-critical)' : 'var(--risk-low)' },
+            { label: 'PENDING CITIZEN REPORTS', val: overview.stats.pending_citizen_reports, color: 'var(--risk-moderate)' },
+            { label: 'OPEN-METEO FEED', val: overview.stats.open_meteo_link, color: 'var(--accent-text)' },
+            { label: 'RADAR SAR CONSTELLATION', val: overview.stats.radar_satellite_feed, color: 'var(--risk-low)' },
           ].map((stat, i) => (
-            <div key={i} style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '12px', padding: '16px' }}>
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>{stat.label}</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: '800', color: stat.color, marginTop: '6px' }}>{stat.val}</div>
+            <div key={i} className="glass-panel" style={{ padding: '16px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>{stat.label}</div>
+              <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: '800', color: stat.color, marginTop: '6px' }}>
+                {stat.val}
+              </div>
             </div>
           ))}
         </div>
@@ -83,22 +102,22 @@ export default function AdminCommandCentreView() {
 
       {/* Infrastructure Impact Exposure Summary */}
       {impactData && (
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '20px' }}>
-          <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Building size={18} color="#00f5ff" /> Infrastructure Exposure & Vulnerability Assessment
+        <div className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Building size={18} style={{ color: 'var(--accent-text)' }} /> Infrastructure Exposure & Vulnerability Assessment
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
             {impactData.breakdown.map((item, idx) => (
-              <div key={idx} style={{ background: 'rgba(6, 11, 19, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '10px', padding: '14px' }}>
+              <div key={idx} className="glass-card" style={{ padding: '14px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: '700', color: '#e2e8f0', fontSize: '0.85rem' }}>{item.category}</span>
-                  <span style={{ fontSize: '0.7rem', color: '#ef4444', fontWeight: '700' }}>{item.risk}</span>
+                  <span style={{ fontWeight: '700', color: 'var(--text-primary)', fontSize: '0.85rem' }}>{item.category}</span>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--risk-critical)', fontWeight: '800' }}>{item.risk}</span>
                 </div>
-                <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#00f5ff', margin: '6px 0' }}>
+                <div className="tabular-nums" style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--accent-text)', margin: '6px 0' }}>
                   {item.count_exposed} units potentially exposed
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                   Inundation: {item.estimated_inundation_range || item.status}
                 </div>
               </div>
@@ -109,18 +128,29 @@ export default function AdminCommandCentreView() {
 
       {/* Security & Audit Activity Logs */}
       {overview?.recent_audit_logs && (
-        <div style={{ background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', padding: '20px' }}>
-          <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Terminal size={18} color="#00f5ff" /> Immutable Control Room Audit Logs
+        <div className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Terminal size={18} style={{ color: 'var(--accent-text)' }} /> Immutable Control Room Audit Logs
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
             {overview.recent_audit_logs.map((log) => (
-              <div key={log.id} style={{ background: 'rgba(6, 11, 19, 0.7)', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ color: '#00f5ff', fontWeight: '700' }}>[{log.action}]</span>
-                  <span style={{ color: '#e2e8f0' }}>{log.details}</span>
+              <div
+                key={log.id}
+                className="glass-card"
+                style={{
+                  padding: '10px 14px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  fontSize: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <span style={{ color: 'var(--accent-text)', fontWeight: '700', whiteSpace: 'nowrap' }}>[{log.action}]</span>
+                  <span style={{ color: 'var(--text-primary)' }}>{log.details}</span>
                 </div>
-                <span style={{ color: '#64748b', fontSize: '0.7rem' }}>
+                <span className="tabular-nums" style={{ color: 'var(--text-muted)', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>
                   {new Date(log.timestamp).toLocaleTimeString()}
                 </span>
               </div>
@@ -128,7 +158,6 @@ export default function AdminCommandCentreView() {
           </div>
         </div>
       )}
-
     </div>
   );
 }
