@@ -123,8 +123,8 @@ export default function SmsAlertSettingsView({
     userProfile,
     firebaseUser,
   } = useAuth();
-  const effectiveAdmin = mode === 'admin' && roleIsAdmin;
-  const hasOperatorUnlock = Boolean(roleIsAdmin || adminToken);
+  const effectiveAdmin = Boolean(roleIsAdmin && mode === 'admin');
+  const hasOperatorUnlock = Boolean(effectiveAdmin);
   const hasSubscriberAccess = Boolean(subscriberToken || (isFirebaseAuthenticated && subscriber));
   const hasSmsDashboardAuth = Boolean(activeAuthToken || isFirebaseAuthenticated);
   const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
@@ -1423,14 +1423,21 @@ export default function SmsAlertSettingsView({
 
         {/* Recent SMS History Table */}
         <div style={{ fontSize: '0.82rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '10px' }}>
-          Recent SMS Notification History {hasOperatorUnlock ? '(All Masked Records)' : hasSubscriberAccess ? '(Your Masked History)' : '(Verify phone above to view your history)'}
+          Recent SMS Notification History{' '}
+          {effectiveAdmin
+            ? '(All Masked Records)'
+            : hasSubscriberAccess
+            ? '(Your Masked History)'
+            : '(Verify phone above to view your history)'}
         </div>
 
         {history.length === 0 ? (
           <div style={{ ...innerCard, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', padding: '24px' }}>
-            {hasSmsDashboardAuth
-              ? 'No SMS notification attempts recorded for this session yet.'
-              : 'Register/verify a mobile number or unlock the Operator Console above to inspect masked SMS history.'}
+            {effectiveAdmin
+              ? 'No SMS notification attempts recorded across the platform yet.'
+              : hasSmsDashboardAuth
+              ? 'No personal SMS alerts have been dispatched to your verified phone yet.'
+              : 'Register and verify your mobile number above to inspect your personal SMS alert history.'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>

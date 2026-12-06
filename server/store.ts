@@ -1716,7 +1716,23 @@ class TelemetryStore {
     if (!this.platformSettingsCache) {
       this.platformSettingsCache = this.loadPlatformSettings();
     }
-    return { ...this.platformSettingsCache };
+    const c = this.platformSettingsCache;
+    const mod = c.moderateRiskThreshold ?? 35;
+    const mins = Math.max(1, Math.round((c.monitoringIntervalSec || 60) / 60));
+    return {
+      ...c,
+      moderateRiskThreshold: mod,
+      monitoringIntervalMinutes: c.monitoringIntervalMinutes ?? mins,
+      allowUserRegistration: c.publicRegistrationEnabled,
+      allowPublicReporting: c.publicReportingEnabled,
+      smsAlertsEnabled: c.smsAlertsGloballyEnabled,
+      maintenanceMessage: c.maintenanceBanner,
+      thresholds: {
+        moderate: mod,
+        high: c.highRiskThreshold,
+        critical: c.criticalRiskThreshold,
+      },
+    };
   }
 
   updatePlatformSettings(
@@ -1729,43 +1745,94 @@ class TelemetryStore {
       if (!Number.isFinite(n)) return fallback;
       return Math.max(min, Math.min(max, Math.round(n)));
     };
-    const nextHigh = clamp(patch.highRiskThreshold, 30, 85, cur.highRiskThreshold);
-    const nextCrit = clamp(patch.criticalRiskThreshold, Math.max(nextHigh + 5, 50), 99, cur.criticalRiskThreshold);
+    const nextModerate = clamp(
+      patch.thresholds?.moderate ?? patch.moderateRiskThreshold,
+      10,
+      60,
+      cur.moderateRiskThreshold ?? 35
+    );
+    const nextHigh = clamp(
+      patch.thresholds?.high ?? patch.highRiskThreshold,
+      Math.max(nextModerate + 5, 30),
+      85,
+      cur.highRiskThreshold
+    );
+    const nextCrit = clamp(
+      patch.thresholds?.critical ?? patch.criticalRiskThreshold,
+      Math.max(nextHigh + 5, 50),
+      99,
+      cur.criticalRiskThreshold
+    );
+
+    const intervalMins = patch.monitoringIntervalMinutes !== undefined
+      ? clamp(patch.monitoringIntervalMinutes, 1, 120, cur.monitoringIntervalMinutes ?? 15)
+      : cur.monitoringIntervalMinutes ?? Math.max(1, Math.round(cur.monitoringIntervalSec / 60));
+    const intervalSec = patch.monitoringIntervalSec !== undefined
+      ? clamp(patch.monitoringIntervalSec, 10, 7200, cur.monitoringIntervalSec)
+      : intervalMins * 60;
+
+    const regEnabled =
+      patch.allowUserRegistration !== undefined
+        ? Boolean(patch.allowUserRegistration)
+        : patch.publicRegistrationEnabled !== undefined
+        ? Boolean(patch.publicRegistrationEnabled)
+        : cur.publicRegistrationEnabled;
+
+    const reportEnabled =
+      patch.allowPublicReporting !== undefined
+        ? Boolean(patch.allowPublicReporting)
+        : patch.publicReportingEnabled !== undefined
+        ? Boolean(patch.publicReportingEnabled)
+        : cur.publicReportingEnabled;
+
+    const smsEnabled =
+      patch.smsAlertsEnabled !== undefined
+        ? Boolean(patch.smsAlertsEnabled)
+        : patch.smsAlertsGloballyEnabled !== undefined
+        ? Boolean(patch.smsAlertsGloballyEnabled)
+        : cur.smsAlertsGloballyEnabled;
+
+    const bannerText =
+      typeof patch.maintenanceMessage === 'string'
+        ? patch.maintenanceMessage.trim().slice(0, 220)
+        : typeof patch.maintenanceBanner === 'string'
+        ? patch.maintenanceBanner.trim().slice(0, 220)
+        : cur.maintenanceBanner;
+
     const next: import('./types.js').PlatformSettings = {
       warningWaterLevelPct: clamp(patch.warningWaterLevelPct, 40, 95, cur.warningWaterLevelPct),
+      moderateRiskThreshold: nextModerate,
       highRiskThreshold: nextHigh,
       criticalRiskThreshold: nextCrit,
-      monitoringIntervalSec: clamp(patch.monitoringIntervalSec, 10, 300, cur.monitoringIntervalSec),
+      monitoringIntervalSec: intervalSec,
+      monitoringIntervalMinutes: intervalMins,
       weatherSyncEnabled:
         patch.weatherSyncEnabled !== undefined ? Boolean(patch.weatherSyncEnabled) : cur.weatherSyncEnabled,
-      publicRegistrationEnabled:
-        patch.publicRegistrationEnabled !== undefined
-          ? Boolean(patch.publicRegistrationEnabled)
-          : cur.publicRegistrationEnabled,
-      publicReportingEnabled:
-        patch.publicReportingEnabled !== undefined
-          ? Boolean(patch.publicReportingEnabled)
-          : cur.publicReportingEnabled,
-      smsAlertsGloballyEnabled:
-        patch.smsAlertsGloballyEnabled !== undefined
-          ? Boolean(patch.smsAlertsGloballyEnabled)
-          : cur.smsAlertsGloballyEnabled,
+      publicRegistrationEnabled: regEnabled,
+      publicReportingEnabled: reportEnabled,
+      smsAlertsGloballyEnabled: smsEnabled,
+      allowUserRegistration: regEnabled,
+      allowPublicReporting: reportEnabled,
+      smsAlertsEnabled: smsEnabled,
       maintenanceMode:
         patch.maintenanceMode !== undefined ? Boolean(patch.maintenanceMode) : cur.maintenanceMode,
-      maintenanceBanner:
-        typeof patch.maintenanceBanner === 'string'
-          ? patch.maintenanceBanner.trim().slice(0, 220)
-          : cur.maintenanceBanner,
+      maintenanceBanner: bannerText,
+      maintenanceMessage: bannerText,
+      thresholds: {
+        moderate: nextModerate,
+        high: nextHigh,
+        critical: nextCrit,
+      },
       updatedAt: this.nowIso(),
-      updatedBy: actorEmail || 'Administrator',
+      updatedBy: actorEmail || 'Authorized User',
     };
     this.platformSettingsCache = next;
     this.savePlatformSettings(next);
     this.auditLogs.push({
       id: this.nextId.auditLog++,
       action_type: 'UPDATE_PLATFORM_SETTINGS',
-      actor: actorEmail || 'Admin',
-      details: `Updated platform thresholds (High: ${next.highRiskThreshold}, Critical: ${next.criticalRiskThreshold}, Maintenance: ${next.maintenanceMode ? 'ON' : 'OFF'})`,
+      actor: actorEmail || 'Authorized User',
+      details: `Updated platform thresholds (Moderate: ${nextModerate}, High: ${nextHigh}, Critical: ${nextCrit}, Maintenance: ${next.maintenanceMode ? 'ON' : 'OFF'})`,
       timestamp: this.nowIso(),
     });
     return { ...next };
@@ -1776,15 +1843,26 @@ class TelemetryStore {
   private loadPlatformSettings(): import('./types.js').PlatformSettings {
     const defaults: import('./types.js').PlatformSettings = {
       warningWaterLevelPct: 75,
+      moderateRiskThreshold: 35,
       highRiskThreshold: HIGH_THRESHOLD,
       criticalRiskThreshold: VERY_HIGH_THRESHOLD,
-      monitoringIntervalSec: 30,
+      monitoringIntervalSec: 900,
+      monitoringIntervalMinutes: 15,
       weatherSyncEnabled: true,
       publicRegistrationEnabled: true,
       publicReportingEnabled: true,
       smsAlertsGloballyEnabled: true,
+      allowUserRegistration: true,
+      allowPublicReporting: true,
+      smsAlertsEnabled: true,
       maintenanceMode: false,
       maintenanceBanner: '',
+      maintenanceMessage: '',
+      thresholds: {
+        moderate: 35,
+        high: HIGH_THRESHOLD,
+        critical: VERY_HIGH_THRESHOLD,
+      },
       updatedAt: this.nowIso(),
       updatedBy: 'System Default',
     };

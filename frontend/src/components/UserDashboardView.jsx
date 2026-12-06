@@ -64,24 +64,11 @@ export default function UserDashboardView({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <h1 style={{ fontSize: '1.22rem', fontWeight: '900', color: 'var(--text-primary)' }}>
-              Welcome, {userProfile?.displayName || 'Community Member'}
+              Welcome, {userProfile?.displayName || 'Urban Flood Operator'}
             </h1>
-            <span
-              style={{
-                fontSize: '0.66rem',
-                fontWeight: '800',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                background: 'var(--accent-soft)',
-                border: '1px solid var(--accent-primary)',
-                color: 'var(--accent-text)',
-              }}
-            >
-              PUBLIC USER
-            </span>
           </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Monitor live flood risks around your neighborhood, view official advisories, receive SMS alerts, and report local flooding.
+            Monitor live flood risks around your neighborhood, view official advisories, manage SMS alerts, and review local flood reports.
           </p>
         </div>
 
@@ -185,10 +172,10 @@ export default function UserDashboardView({
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
             {[
-              { tab: 'live-map', label: 'Live Flood Map', desc: 'Explore risk zones & alerts', icon: Map },
-              { tab: 'my-location', label: 'Check My Location', desc: 'Live GPS risk analysis', icon: MapPin },
-              { tab: 'report-flooding', label: 'Report Flooding', desc: 'Send hazard observation', icon: AlertOctagon },
-              { tab: 'my-sms', label: 'My SMS Settings', desc: 'Verify phone & zones', icon: BellRing },
+              { tab: 'live-map', label: 'Live Flood Map', desc: 'Explore risk zones & stations', icon: Map },
+              { tab: 'my-location', label: 'My Location GPS', desc: 'Live GPS risk analysis', icon: MapPin },
+              { tab: 'report-flooding', label: 'Report Flooding', desc: 'Submit citizen flood hazard', icon: AlertOctagon },
+              { tab: 'my-sms', label: 'My SMS Settings', desc: 'Phone verification & alerts', icon: BellRing },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -227,7 +214,7 @@ export default function UserDashboardView({
             </div>
             <button
               type="button"
-              onClick={() => onNavigateTab?.('advisories')}
+              onClick={() => onNavigateTab?.('public-advisories')}
               style={{ fontSize: '0.73rem', fontWeight: '800', color: 'var(--accent-text)' }}
             >
               View All

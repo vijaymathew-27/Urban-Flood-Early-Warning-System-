@@ -381,4 +381,58 @@ export const api = {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }),
+
+  // IoT Sensor Data Monitoring API
+  getSensorOverview: ({ mode = 'live', category = '', locationId = '', includeInactive = false } = {}) => {
+    const params = new URLSearchParams();
+    params.append('mode', mode);
+    if (category) params.append('category', category);
+    if (locationId) params.append('locationId', locationId);
+    if (includeInactive) params.append('includeInactive', 'true');
+    return fetchJson(`${API_BASE}/sensors/overview?${params.toString()}`);
+  },
+  getSensorHistory: (sensorId, { mode = 'live', range = '24h', from = '', to = '' } = {}) => {
+    const params = new URLSearchParams();
+    params.append('mode', mode);
+    params.append('range', range);
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+    return fetchJson(`${API_BASE}/sensors/${encodeURIComponent(sensorId)}/history?${params.toString()}`);
+  },
+  compareSensors: (sensorIds = [], { mode = 'live', range = '24h', from = '', to = '' } = {}) => {
+    const params = new URLSearchParams();
+    params.append('ids', sensorIds.join(','));
+    params.append('mode', mode);
+    params.append('range', range);
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+    return fetchJson(`${API_BASE}/sensors/compare?${params.toString()}`);
+  },
+  getSensorAlerts: ({ mode = 'live', severity = '' } = {}) => {
+    const params = new URLSearchParams();
+    params.append('mode', mode);
+    if (severity) params.append('severity', severity);
+    return fetchJson(`${API_BASE}/sensors/alerts?${params.toString()}`);
+  },
+  registerSensor: (payload) =>
+    fetchJson(`${API_BASE}/sensors`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSensor: (sensorId, payload) =>
+    fetchJson(`${API_BASE}/sensors/${encodeURIComponent(sensorId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSensor: (sensorId, { mode = 'live', soft = false } = {}) =>
+    fetchJson(
+      `${API_BASE}/sensors/${encodeURIComponent(sensorId)}?mode=${encodeURIComponent(mode)}&soft=${soft ? 'true' : 'false'}`,
+      { method: 'DELETE' }
+    ),
+  ingestLiveSensorReading: (payload) =>
+    fetchJson(`${API_BASE}/sensors/ingest`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
+

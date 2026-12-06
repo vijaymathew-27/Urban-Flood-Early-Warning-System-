@@ -514,3 +514,32 @@ Allows the user to trigger immediate, vivid scenarios during evaluation.
   "message": "Simulation halted, telemetry returned to baseline values."
 }
 ```
+
+---
+
+#### 3.8 IoT Sensor Data Monitoring (`/api/v1/sensors/*`)
+
+Supports `water_level`, `rainfall`, `water_flow`, `soil_moisture`, and `drainage` sensors with strict separation between `mode=live` (real hardware sensors) and `mode=demo` (simulated preview dataset).
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/sensors/overview?mode=live\|demo` | Overview summary counts, active sensors, diagnostics alerts, and assigned locations |
+| `GET` | `/api/v1/sensors/{sensorId}/history?mode=live\|demo&range=1h\|6h\|24h\|7d\|custom&from=&to=` | Time-series readings, min/max/avg/current/trend stats, and thresholds |
+| `GET` | `/api/v1/sensors/compare?ids=ID1,ID2&mode=live\|demo&range=24h` | Multi-sensor series grouped automatically by compatible measurement unit |
+| `GET` | `/api/v1/sensors/alerts?mode=live\|demo` | Threshold crossing, offline heartbeat, rapid spike, and drainage blockage alerts |
+| `POST` | `/api/v1/sensors` | Register a new sensor (`sensorId`, `name`, `sensorType`, `locationId`, `unit`, `warningThreshold`, `criticalThreshold`) |
+| `PUT` | `/api/v1/sensors/{sensorId}` | Update sensor metadata, assigned location, thresholds, or active status |
+| `DELETE` | `/api/v1/sensors/{sensorId}?mode=live\|demo&soft=true\|false` | Deactivate or permanently delete a sensor |
+| `POST` | `/api/v1/sensors/ingest` | Real hardware telemetry packet ingestion (`X-Sensor-Key: <SENSOR_INGEST_API_KEY>` or authenticated operator Bearer token) |
+
+##### `POST /api/v1/sensors/ingest` Hardware Payload
+```json
+{
+  "sensorId": "WLS-HW-01",
+  "value": 84.6,
+  "unit": "cm",
+  "timestamp": "2026-12-06T09:15:00Z",
+  "blockageStatus": "Clear"
+}
+```
+

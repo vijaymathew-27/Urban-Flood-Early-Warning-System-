@@ -31,8 +31,6 @@ interface UsersStateDisk {
   auditEvents?: RbacAuditEvent[];
 }
 
-const DEFAULT_ALLOWLISTED_INITIAL_ADMIN_EMAIL = 'mathew27102006@gmail.com';
-
 function resolveFirebaseProjectId(): string | null {
   const fromEnv = (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || '').trim();
   if (fromEnv) return fromEnv;
@@ -155,31 +153,69 @@ export async function verifyFirebaseBearerHeader(
   }
 }
 
-function getConfiguredInitialAdminEmails(): string[] {
-  const raw = (process.env.INITIAL_ADMIN_EMAILS || '').trim();
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
+const PLACEHOLDER_ADMIN_EMAILS = new Set([
+  'your-owner-email@gmail.com',
+  'owner@example.com',
+  'admin@example.com',
+]);
+
+export const DEFAULT_INITIAL_ADMIN_EMAIL = 'mathew27102006@gmail.com';
+
+export function normalizeEmail(email: string | null | undefined): string {
+  return String(email || '').trim().toLowerCase();
 }
 
-function safeTimingEqual(a: string, b: string): boolean {
-  const aBuf = Buffer.from(a, 'utf-8');
-  const bBuf = Buffer.from(b, 'utf-8');
-  if (aBuf.length !== bBuf.length) return false;
-  return crypto.timingSafeEqual(aBuf, bBuf);
+export function parseInitialAdminEmails(
+  rawValue = process.env.INITIAL_ADMIN_EMAILS,
+  useDefaultFallback = true
+): string[] {
+  const raw = String(rawValue || '').trim();
+  const seen = new Set<string>();
+  const emails: string[] = [];
+
+  if (raw) {
+    for (const part of raw.split(/[\s,;]+/)) {
+      const normalized = normalizeEmail(part);
+      if (!normalized) continue;
+      if (PLACEHOLDER_ADMIN_EMAILS.has(normalized)) continue;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) continue;
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        emails.push(normalized);
+      }
+    }
+  }
+
+  if (emails.length === 0 && useDefaultFallback) {
+    return [DEFAULT_INITIAL_ADMIN_EMAIL];
+  }
+
+  return emails;
+}
+
+export function isOwnerAdminEmail(email: string | null | undefined): boolean {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return false;
+  return parseInitialAdminEmails().includes(normalized);
 }
 
 class UserProfileStore {
   private readonly filePath: string;
-  private bootstrapCompleted = false;
+  private bootstrapCompleted = true;
   private users: Record<string, PersistedUserProfile> = {};
   private auditEvents: RbacAuditEvent[] = [];
+  private lastAllowlistSignature = '';
 
   constructor() {
     this.filePath = path.resolve(process.cwd(), 'data', 'users-state.json');
     this.load();
+    this.reconcileAllowlistRoles(true);
+    if (parseInitialAdminEmails(process.env.INITIAL_ADMIN_EMAILS, false).length === 0) {
+      console.info(
+        `[RBAC] Using configured project default owner admin email (${DEFAULT_INITIAL_ADMIN_EMAIL}). ` +
+          'You can also override or add emails via INITIAL_ADMIN_EMAILS in backend environment.'
+      );
+    }
   }
 
   private load() {
@@ -191,18 +227,25 @@ class UserProfileStore {
         for (const [uid, entry] of Object.entries(raw.users)) {
           if (!entry || typeof entry !== 'object') continue;
           const legacyRole = String((entry as any).role || 'user').toLowerCase();
-          // Strictly preserve only explicit 'admin' role; migrate legacy 'citizen'/'operator' safely to 'user'
           const normalizedRole: UserRole = legacyRole === 'admin' ? 'admin' : 'user';
+          const rawSource = (entry as any).roleSource;
+          const normalizedSource: 'env_allowlist' | 'manual_admin' | 'default_user' =
+            rawSource === 'env_allowlist' || rawSource === 'manual_admin' || rawSource === 'default_user'
+              ? rawSource
+              : normalizedRole === 'admin'
+              ? 'env_allowlist'
+              : 'default_user';
           const normalizedStatus: AccountStatus =
             (entry as any).accountStatus === 'deactivated' ? 'deactivated' : 'active';
           migrated[uid] = {
             uid: entry.uid || uid,
-            email: entry.email || null,
+            email: entry.email ? normalizeEmail(entry.email) : null,
             displayName: entry.displayName || 'Flood Monitor User',
             photoURL: entry.photoURL || null,
             providerId: entry.providerId || 'password',
             emailVerified: Boolean(entry.emailVerified),
             role: normalizedRole,
+            roleSource: normalizedSource,
             accountStatus: normalizedStatus,
             createdAt: entry.createdAt || new Date().toISOString(),
             updatedAt: entry.updatedAt || new Date().toISOString(),
@@ -217,13 +260,11 @@ class UserProfileStore {
       if (Array.isArray(raw?.auditEvents)) {
         this.auditEvents = raw.auditEvents.slice(0, 250);
       }
-      this.bootstrapCompleted =
-        Boolean(raw?.bootstrapCompleted) ||
-        Object.values(this.users).some((u) => u.role === 'admin');
+      this.bootstrapCompleted = true;
     } catch {
       this.users = {};
       this.auditEvents = [];
-      this.bootstrapCompleted = false;
+      this.bootstrapCompleted = true;
     }
   }
 
@@ -234,7 +275,7 @@ class UserProfileStore {
         fs.mkdirSync(dir, { recursive: true });
       }
       const payload: UsersStateDisk = {
-        bootstrapCompleted: this.bootstrapCompleted || this.hasAnyAdmin(),
+        bootstrapCompleted: true,
         users: this.users,
         auditEvents: this.auditEvents.slice(0, 250),
       };
@@ -255,11 +296,106 @@ class UserProfileStore {
     }
   }
 
+  /**
+   * Reconciles persisted roles whenever INITIAL_ADMIN_EMAILS changes or on startup:
+   * - Verified users in INITIAL_ADMIN_EMAILS receive ADMIN role ('env_allowlist').
+   * - Unverified users never receive ADMIN privileges.
+   * - Previously allowlisted admins removed from INITIAL_ADMIN_EMAILS are demoted to USER,
+   *   unless INITIAL_ADMIN_EMAILS is completely empty and they are the sole active admin (prevents 0-admin lockout).
+   */
+  reconcileAllowlistRoles(force = false) {
+    const allowlist = parseInitialAdminEmails();
+    const signature = [...allowlist].sort().join(',');
+    if (!force && signature === this.lastAllowlistSignature) {
+      return;
+    }
+    this.lastAllowlistSignature = signature;
+    const allowSet = new Set(allowlist);
+    const now = new Date().toISOString();
+    let changed = false;
+
+    for (const user of Object.values(this.users)) {
+      const emailNorm = normalizeEmail(user.email);
+      if (!emailNorm) continue;
+
+      if (allowSet.has(emailNorm)) {
+        if (!user.emailVerified) {
+          if (user.role === 'admin') {
+            user.role = 'user';
+            user.roleSource = 'default_user';
+            user.updatedAt = now;
+            changed = true;
+          }
+          continue;
+        }
+        if (user.role !== 'admin' || user.roleSource !== 'env_allowlist') {
+          const prevRole = user.role;
+          user.role = 'admin';
+          user.roleSource = 'env_allowlist';
+          user.promotedBy = user.promotedBy || 'INITIAL_ADMIN_EMAILS';
+          user.promotedAt = user.promotedAt || now;
+          user.updatedAt = now;
+          changed = true;
+          if (prevRole !== 'admin') {
+            this.appendAudit({
+              action: 'ALLOWLIST_ADMIN_ASSIGNED',
+              actorUid: 'system',
+              actorEmail: 'INITIAL_ADMIN_EMAILS',
+              targetUid: user.uid,
+              targetEmail: emailNorm,
+              details: `Granted ADMIN role automatically from INITIAL_ADMIN_EMAILS configuration.`,
+            });
+          }
+        }
+      }
+    }
+
+    for (const user of Object.values(this.users)) {
+      const emailNorm = normalizeEmail(user.email);
+      if (user.role !== 'admin') continue;
+      if (emailNorm && allowSet.has(emailNorm)) continue;
+      if (user.roleSource === 'manual_admin') continue;
+
+      if (allowSet.size === 0) {
+        const otherActiveAdmins = Object.values(this.users).filter(
+          (other) => other.uid !== user.uid && other.role === 'admin' && other.accountStatus === 'active'
+        ).length;
+        if (otherActiveAdmins === 0 && user.accountStatus === 'active') {
+          console.warn(
+            `[RBAC] Preserving active admin (${emailNorm || user.uid}) because INITIAL_ADMIN_EMAILS is unset and no other active admin exists.`
+          );
+          continue;
+        }
+      }
+
+      user.role = 'user';
+      user.roleSource = 'default_user';
+      user.promotedBy = null;
+      user.promotedAt = null;
+      user.updatedAt = now;
+      changed = true;
+      this.appendAudit({
+        action: 'ALLOWLIST_ADMIN_REVOKED',
+        actorUid: 'system',
+        actorEmail: 'INITIAL_ADMIN_EMAILS',
+        targetUid: user.uid,
+        targetEmail: emailNorm || user.uid,
+        details: `Revoked stale allowlist ADMIN role after INITIAL_ADMIN_EMAILS update.`,
+      });
+    }
+
+    if (changed) {
+      this.save();
+    }
+  }
+
   hasAnyAdmin(): boolean {
+    this.reconcileAllowlistRoles();
     return Object.values(this.users).some((u) => u.role === 'admin');
   }
 
   hasActiveAdmin(): boolean {
+    this.reconcileAllowlistRoles();
     return Object.values(this.users).some(
       (u) => u.role === 'admin' && u.accountStatus === 'active'
     );
@@ -271,29 +407,29 @@ class UserProfileStore {
     secretRequired: boolean;
     allowlistConfigured: boolean;
   } {
-    const completed = this.bootstrapCompleted || this.hasAnyAdmin();
-    const secretRequired = Boolean((process.env.ADMIN_BOOTSTRAP_SECRET || '').trim());
-    const allowlistConfigured = getConfiguredInitialAdminEmails().length > 0;
+    this.reconcileAllowlistRoles();
     return {
-      bootstrapRequired: !completed,
-      bootstrapCompleted: completed,
-      secretRequired,
-      allowlistConfigured,
+      bootstrapRequired: false,
+      bootstrapCompleted: true,
+      secretRequired: false,
+      allowlistConfigured: parseInitialAdminEmails().length > 0,
     };
   }
 
   getByUid(uid: string): PersistedUserProfile | null {
+    this.reconcileAllowlistRoles();
     return this.users[uid] || null;
   }
 
   /**
-   * Synchronizes user metadata on login/request without EVER elevating role
-   * from client inputs or auto-promoting existing accounts.
+   * Synchronizes user metadata on login/request and derives ADMIN vs USER role
+   * deterministically on the backend from INITIAL_ADMIN_EMAILS (never trusting client flags).
    */
   upsertFromToken(
     fbUser: VerifiedFirebaseUser,
     override?: { displayName?: string }
   ): PersistedUserProfile {
+    this.reconcileAllowlistRoles();
     const now = new Date().toISOString();
     const existing = this.users[fbUser.uid];
     const cleanOverrideName =
@@ -301,95 +437,97 @@ class UserProfileStore {
         ? override.displayName.trim().slice(0, 80)
         : null;
 
+    const normalizedEmail = fbUser.email ? normalizeEmail(fbUser.email) : existing?.email || null;
+    const ownerAllowlisted = Boolean(fbUser.emailVerified && isOwnerAdminEmail(normalizedEmail));
+    const isPreservedManualAdmin = Boolean(
+      fbUser.emailVerified &&
+        existing?.role === 'admin' &&
+        existing?.roleSource === 'manual_admin'
+    );
+
+    const resolvedRole: UserRole = ownerAllowlisted || isPreservedManualAdmin ? 'admin' : 'user';
+    const resolvedSource: 'env_allowlist' | 'manual_admin' | 'default_user' = ownerAllowlisted
+      ? 'env_allowlist'
+      : isPreservedManualAdmin
+      ? 'manual_admin'
+      : 'default_user';
+
     const fallbackName =
       fbUser.name ||
-      (fbUser.email ? fbUser.email.split('@')[0] : 'Flood Monitor User');
+      (normalizedEmail ? normalizedEmail.split('@')[0] : 'Flood Monitor User');
 
     const next: PersistedUserProfile = {
       uid: fbUser.uid,
-      email: fbUser.email,
+      email: normalizedEmail,
       displayName: cleanOverrideName || fbUser.name || existing?.displayName || fallbackName,
       photoURL: fbUser.picture || existing?.photoURL || null,
       providerId: fbUser.providerId || existing?.providerId || 'password',
-      emailVerified: fbUser.emailVerified,
-      role: existing?.role === 'admin' ? 'admin' : 'user',
+      emailVerified: Boolean(fbUser.emailVerified),
+      role: resolvedRole,
+      roleSource: resolvedSource,
       accountStatus: existing?.accountStatus === 'deactivated' ? 'deactivated' : 'active',
       createdAt: existing?.createdAt || now,
       updatedAt: now,
       lastLoginAt: existing?.lastLoginAt || now,
       lastActivityAt: now,
-      promotedBy: existing?.promotedBy || null,
-      promotedAt: existing?.promotedAt || null,
+      promotedBy: ownerAllowlisted
+        ? existing?.promotedBy || 'INITIAL_ADMIN_EMAILS'
+        : resolvedRole === 'admin'
+        ? existing?.promotedBy || null
+        : null,
+      promotedAt: ownerAllowlisted
+        ? existing?.promotedAt || now
+        : resolvedRole === 'admin'
+        ? existing?.promotedAt || null
+        : null,
     };
+
+    if (!existing) {
+      this.appendAudit({
+        action: resolvedRole === 'admin' ? 'OWNER_ADMIN_REGISTERED' : 'PUBLIC_USER_REGISTERED',
+        actorUid: fbUser.uid,
+        actorEmail: normalizedEmail || fbUser.uid,
+        targetUid: fbUser.uid,
+        targetEmail: normalizedEmail || fbUser.uid,
+        details:
+          resolvedRole === 'admin'
+            ? `Owner email automatically assigned ADMIN role on first login.`
+            : `Registered account automatically assigned USER role.`,
+      });
+    } else if (existing.role !== resolvedRole) {
+      this.appendAudit({
+        action: resolvedRole === 'admin' ? 'ALLOWLIST_ADMIN_ASSIGNED' : 'ALLOWLIST_ADMIN_REVOKED',
+        actorUid: 'system',
+        actorEmail: 'INITIAL_ADMIN_EMAILS',
+        targetUid: fbUser.uid,
+        targetEmail: normalizedEmail || fbUser.uid,
+        details: `Role synchronized from ${existing.role.toUpperCase()} to ${resolvedRole.toUpperCase()}.`,
+      });
+    }
 
     this.users[fbUser.uid] = next;
     this.save();
     return next;
   }
 
-  /**
-   * One-time initial administrator setup protected server-side by
-   * ADMIN_BOOTSTRAP_SECRET, INITIAL_ADMIN_EMAILS, or the verified workspace owner email,
-   * and permanently locked once the first admin exists.
-   */
   bootstrapInitialAdmin(
     fbUser: VerifiedFirebaseUser,
-    providedSecret?: string
+    _providedSecret?: string
   ): {
     ok: boolean;
     statusCode?: number;
     user?: PersistedUserProfile;
     error?: string;
   } {
+    this.reconcileAllowlistRoles();
     if (!fbUser || !fbUser.emailVerified) {
       return {
         ok: false,
         statusCode: 403,
-        error: 'Verify your email address before completing Initial Administrator Setup.',
+        error: 'Verify your email address before continuing.',
       };
     }
 
-    if (this.bootstrapCompleted || this.hasAnyAdmin()) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'Initial administrator setup is already complete and permanently disabled.',
-      };
-    }
-
-    const envSecret = (process.env.ADMIN_BOOTSTRAP_SECRET || '').trim();
-    const envAllowlist = getConfiguredInitialAdminEmails();
-    const callerEmail = String(fbUser.email || '').trim().toLowerCase();
-
-    if (envSecret) {
-      const candidate = String(providedSecret || '').trim();
-      if (!candidate || !safeTimingEqual(candidate, envSecret)) {
-        return {
-          ok: false,
-          statusCode: 403,
-          error: 'Invalid server bootstrap secret for initial administrator setup.',
-        };
-      }
-    } else if (envAllowlist.length > 0) {
-      if (!callerEmail || !envAllowlist.includes(callerEmail)) {
-        return {
-          ok: false,
-          statusCode: 403,
-          error: 'This verified email is not listed in INITIAL_ADMIN_EMAILS.',
-        };
-      }
-    } else {
-      if (!callerEmail || callerEmail !== DEFAULT_ALLOWLISTED_INITIAL_ADMIN_EMAIL) {
-        return {
-          ok: false,
-          statusCode: 403,
-          error:
-            'Initial administrator setup is restricted. Set ADMIN_BOOTSTRAP_SECRET or INITIAL_ADMIN_EMAILS on the server, or sign in with the authorized primary administrator email.',
-        };
-      }
-    }
-
-    const now = new Date().toISOString();
     const existing = this.users[fbUser.uid];
     if (existing?.accountStatus === 'deactivated') {
       return {
@@ -399,39 +537,27 @@ class UserProfileStore {
       };
     }
 
-    const adminProfile: PersistedUserProfile = {
-      uid: fbUser.uid,
-      email: fbUser.email,
-      displayName: fbUser.name || existing?.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Platform Administrator'),
-      photoURL: fbUser.picture || existing?.photoURL || null,
-      providerId: fbUser.providerId || 'password',
-      emailVerified: fbUser.emailVerified,
-      role: 'admin',
-      accountStatus: 'active',
-      createdAt: existing?.createdAt || now,
-      updatedAt: now,
-      lastLoginAt: now,
-      lastActivityAt: now,
-      promotedBy: 'INITIAL_ADMIN_BOOTSTRAP',
-      promotedAt: now,
-    };
+    const eligibleOwner = isOwnerAdminEmail(fbUser.email);
+    const alreadyActiveAdmin =
+      existing?.role === 'admin' && existing?.accountStatus === 'active';
 
-    this.users[fbUser.uid] = adminProfile;
+    if (!eligibleOwner && !alreadyActiveAdmin) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: 'Only the configured application owner email in INITIAL_ADMIN_EMAILS receives automatic administrator privileges.',
+      };
+    }
+
+    const profile: PersistedUserProfile = this.upsertFromToken(fbUser);
     this.bootstrapCompleted = true;
-    this.appendAudit({
-      action: 'INITIAL_ADMIN_BOOTSTRAPPED',
-      actorUid: fbUser.uid,
-      actorEmail: fbUser.email || fbUser.uid,
-      targetUid: fbUser.uid,
-      targetEmail: fbUser.email || fbUser.uid,
-      details: 'Initial platform administrator created and bootstrap setup permanently locked.',
-    });
     this.save();
 
-    return { ok: true, user: adminProfile };
+    return { ok: true, user: profile };
   }
 
   listUsers(searchQuery?: string): PersistedUserProfile[] {
+    this.reconcileAllowlistRoles();
     const q = String(searchQuery || '').trim().toLowerCase();
     return Object.values(this.users)
       .filter((u) => {
@@ -443,10 +569,7 @@ class UserProfileStore {
           u.role.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => {
-        if (a.role !== b.role) return a.role === 'admin' ? -1 : 1;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   setUserStatus(
@@ -454,19 +577,33 @@ class UserProfileStore {
     status: AccountStatus,
     actor: { uid: string; email: string }
   ): { ok: boolean; statusCode?: number; user?: PersistedUserProfile; error?: string } {
+    this.reconcileAllowlistRoles();
     const target = this.users[targetUid];
     if (!target) {
       return { ok: false, statusCode: 404, error: 'User account not found.' };
     }
     if (targetUid === actor.uid && status === 'deactivated') {
-      return { ok: false, statusCode: 400, error: 'You cannot deactivate your own active administrator session.' };
+      return { ok: false, statusCode: 400, error: 'You cannot deactivate your own active session.' };
     }
-    if (target.role === 'admin' && status === 'deactivated') {
+    if (status === 'deactivated' && isOwnerAdminEmail(target.email)) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: 'The primary owner account configured in INITIAL_ADMIN_EMAILS cannot be deactivated.',
+      };
+    }
+    if (status === 'deactivated') {
       const remainingActiveAdmins = Object.values(this.users).filter(
         (u) => u.uid !== targetUid && u.role === 'admin' && u.accountStatus === 'active'
       ).length;
-      if (remainingActiveAdmins === 0) {
-        return { ok: false, statusCode: 400, error: 'Cannot deactivate the only active administrator account.' };
+      if (target.role === 'admin' && remainingActiveAdmins === 0) {
+        return { ok: false, statusCode: 400, error: 'Cannot deactivate the only active administrator.' };
+      }
+      const remainingActive = Object.values(this.users).filter(
+        (u) => u.uid !== targetUid && u.accountStatus === 'active'
+      ).length;
+      if (remainingActive === 0) {
+        return { ok: false, statusCode: 400, error: 'Cannot deactivate the only active account.' };
       }
     }
 
@@ -489,12 +626,20 @@ class UserProfileStore {
     nextRole: UserRole,
     actor: { uid: string; email: string }
   ): { ok: boolean; statusCode?: number; user?: PersistedUserProfile; error?: string } {
+    this.reconcileAllowlistRoles();
     const target = this.users[targetUid];
     if (!target) {
       return { ok: false, statusCode: 404, error: 'User account not found.' };
     }
     if (targetUid === actor.uid && nextRole !== 'admin') {
       return { ok: false, statusCode: 400, error: 'You cannot revoke your own administrator role.' };
+    }
+    if (nextRole !== 'admin' && isOwnerAdminEmail(target.email)) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: 'This account is designated as owner admin in INITIAL_ADMIN_EMAILS and cannot be demoted while listed.',
+      };
     }
     if (target.role === 'admin' && nextRole !== 'admin') {
       const remainingActiveAdmins = Object.values(this.users).filter(
@@ -509,9 +654,14 @@ class UserProfileStore {
     target.role = nextRole;
     target.updatedAt = now;
     if (nextRole === 'admin') {
+      target.roleSource = isOwnerAdminEmail(target.email) ? 'env_allowlist' : 'manual_admin';
       target.promotedBy = actor.email || actor.uid;
       target.promotedAt = now;
       this.bootstrapCompleted = true;
+    } else {
+      target.roleSource = 'default_user';
+      target.promotedBy = null;
+      target.promotedAt = null;
     }
 
     this.appendAudit({
@@ -531,6 +681,7 @@ class UserProfileStore {
   }
 
   getSummaryCounts() {
+    this.reconcileAllowlistRoles();
     const all = Object.values(this.users);
     return {
       totalUsers: all.length,

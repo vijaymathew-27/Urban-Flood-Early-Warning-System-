@@ -7,6 +7,7 @@ import { smsService, SUPPORTED_COUNTRY_CODES } from './server/smsService.js';
 import { preferencesService } from './server/preferencesService.js';
 import {
   firebaseAdminProjectId,
+  isOwnerAdminEmail,
   userProfileStore,
   VerifiedFirebaseUser,
   verifyFirebaseBearerHeader,
@@ -35,6 +36,7 @@ import {
   reverseGeocodeCoordinates,
   searchGlobalLocations,
 } from './server/intelligenceService.js';
+import { sensorService } from './server/sensorService.js';
 
 interface AuthedRequest extends Request {
   firebaseUser?: VerifiedFirebaseUser;
@@ -96,6 +98,7 @@ async function bootstrap() {
     if (fullPath === `${API_V1}/sms/webhook` && req.method === 'POST') return true;
     if (fullPath === `${API_V1}/sms/logout` && req.method === 'POST') return true;
     if (fullPath === `${API_V1}/user/preferences` && req.method === 'GET') return true;
+    if (fullPath === `${API_V1}/sensors/ingest` && req.method === 'POST' && Boolean(req.headers['x-sensor-key'])) return true;
     return false;
   };
 
@@ -111,6 +114,17 @@ async function bootstrap() {
           code: 'account_deactivated',
         });
         return;
+      }
+
+      if (!existingProfile && !isOwnerAdminEmail(authResult.user.email)) {
+        const settings = store.getPlatformSettings();
+        if (!settings.publicRegistrationEnabled) {
+          res.status(403).json({
+            detail: 'New public user registration is currently disabled by an administrator.',
+            code: 'registration_disabled',
+          });
+          return;
+        }
       }
 
       if (fullPath !== `${API_V1}/auth/bootstrap-admin`) {
@@ -140,12 +154,12 @@ async function bootstrap() {
       return;
     }
     if (req.userProfile.accountStatus === 'deactivated') {
-      res.status(403).json({ detail: 'Account deactivated by administrator.' });
+      res.status(403).json({ detail: 'Account deactivated. Contact support for assistance.' });
       return;
     }
     if (req.userProfile.role !== 'admin') {
       res.status(403).json({
-        detail: 'Administrator access required. This action is restricted to authorized administrators.',
+        detail: 'Administrator privileges required to perform this action.',
         code: 'admin_required',
       });
       return;
@@ -206,6 +220,8 @@ async function bootstrap() {
     const settings = store.getPlatformSettings();
     res.json({
       user: profile,
+      role: profile.role,
+      isAdmin: profile.role === 'admin',
       linkedSubscriber,
       preferences,
       platformFlags: {
@@ -300,6 +316,7 @@ async function bootstrap() {
   app.get(`${API_V1}/advisories`, (_req: Request, res: Response) => {
     const summary = store.getDashboardSummary();
     const stations = store.getAllLocationsWithStatus();
+    const settings = store.getPlatformSettings();
     const verifiedReports = store
       .getCommunityReportsScoped({ isAdmin: false, scope: 'public' })
       .slice(0, 12);
@@ -311,10 +328,32 @@ async function bootstrap() {
       (s) => s.current_risk_level === 'CRITICAL' || s.current_risk_level === 'HIGH'
     );
 
+    const advisories = [
+      ...summary.active_threats.map((t) => ({
+        id: `threat-${t.id}`,
+        locationName: t.location_name || `Zone #${t.location_id}`,
+        riskLevel: t.severity || 'CRITICAL',
+        riskScore: Math.round(t.initial_risk_score || 85),
+        message: t.trigger_reason,
+        issuedAt: t.detected_at || t.created_at,
+      })),
+      ...highOrCriticalZones.map((s) => ({
+        id: `station-${s.id}`,
+        locationName: s.name,
+        riskLevel: s.current_risk_level || 'HIGH',
+        riskScore: Math.round(s.current_risk_score || 70),
+        message: `Water level at ${s.current_water_level_cm ?? 0} cm (danger mark ${s.danger_water_level_cm} cm), rainfall ${s.current_rainfall_rate_mm_h ?? 0} mm/h.`,
+        issuedAt: s.weather_last_updated || summary.generated_at,
+      })),
+    ].slice(0, 16);
+
     res.json({
       timestamp: new Date().toISOString(),
       overall_risk_level: summary.overall_city_risk_level,
       overall_risk_score: summary.overall_city_risk_score,
+      maintenanceMode: settings.maintenanceMode,
+      maintenanceMessage: settings.maintenanceBanner || '',
+      advisories,
       active_threats: summary.active_threats,
       elevated_zones: highOrCriticalZones.map((s) => ({
         id: s.id,
@@ -331,23 +370,32 @@ async function bootstrap() {
 
   app.get(`${API_V1}/user/overview`, (req: AuthedRequest, res: Response) => {
     const uid = req.firebaseUser?.uid;
+    const isAdmin = req.userProfile?.role === 'admin';
     const summary = store.getDashboardSummary();
     const myLocations = store.getUserLocationsForUser(uid);
     const myReports = store.getCommunityReportsScoped({
-      isAdmin: false,
+      isAdmin,
       uid,
       scope: 'mine',
     });
     const verifiedReports = store.getCommunityReportsScoped({
-      isAdmin: false,
+      isAdmin,
       uid,
       scope: 'public',
     });
     const alertsState = smsService.getEmergencyAlertsState({
-      isAdmin: false,
+      isAdmin,
       firebaseUid: uid,
     });
     const linkedSubscriber = uid ? smsService.getSubscriberByFirebaseUid(uid) : null;
+    const advisories = summary.active_threats.slice(0, 6).map((t) => ({
+      id: `threat-${t.id}`,
+      locationName: t.location_name || `Zone #${t.location_id}`,
+      riskLevel: t.severity || 'HIGH',
+      riskScore: Math.round(t.initial_risk_score || 80),
+      message: t.trigger_reason,
+      issuedAt: t.detected_at || t.created_at,
+    }));
 
     res.json({
       profile: req.userProfile,
@@ -363,6 +411,7 @@ async function bootstrap() {
       myReportsCount: myReports.length,
       recentMyReports: myReports.slice(0, 5),
       verifiedPublicReportsCount: verifiedReports.length,
+      advisories,
       recentAdvisories: summary.active_threats.slice(0, 5),
       recentEmergencyNotifications: alertsState.history.slice(0, 6),
       smsSummary: linkedSubscriber
@@ -782,8 +831,7 @@ async function bootstrap() {
     const accuracy =
       req.query.accuracy !== undefined ? Number(req.query.accuracy) : null;
     const source = typeof req.query.source === 'string' ? req.query.source : 'live_gps';
-    const isAdmin = req.userProfile?.role === 'admin';
-    const triggerSms = isAdmin && (source === 'live_gps' || source === 'live_gps_alert');
+    const triggerSms = source === 'live_gps' || source === 'live_gps_alert';
     res.json(await getLiveGpsAnalysis(lat, lon, accuracy, { triggerSms, source }));
   });
 
@@ -888,24 +936,27 @@ async function bootstrap() {
     res.json(store.satelliteScenes);
   });
 
-  // Public Reports (Admin sees all; User sees own + verified public hazard feed)
+  // Public Reports (Admin sees moderation queues; User sees own + verified public reports)
   app.get(`${API_V1}/intelligence/community/reports`, (req: AuthedRequest, res: Response) => {
     const statusFilter = req.query.status_filter ? String(req.query.status_filter) : undefined;
-    const scope = req.query.scope ? String(req.query.scope) : undefined;
+    const scope = req.query.scope ? String(req.query.scope) : 'all';
     const isAdmin = req.userProfile?.role === 'admin';
     const list = store.getCommunityReportsScoped({
       isAdmin,
       uid: req.firebaseUser?.uid,
-      scope: scope || (isAdmin ? 'all' : 'all_visible'),
+      scope,
       statusFilter,
     });
     res.json(list);
   });
 
   app.post(`${API_V1}/intelligence/community/reports`, (req: AuthedRequest, res: Response) => {
-    const settings = store.getPlatformSettings();
-    if (!settings.publicReportingEnabled && req.userProfile?.role !== 'admin') {
-      res.status(403).json({ detail: 'Public flood reporting is temporarily paused by administrators.' });
+    const isAdmin = req.userProfile?.role === 'admin';
+    if (!isAdmin && !store.getPlatformSettings().publicReportingEnabled) {
+      res.status(403).json({
+        detail: 'Public flood reporting is currently paused by an administrator.',
+        code: 'reporting_disabled',
+      });
       return;
     }
     const actorName = req.userProfile?.displayName || req.firebaseUser?.name || req.firebaseUser?.email || undefined;
@@ -975,20 +1026,48 @@ async function bootstrap() {
     const reports = store.communityReports;
     const settings = store.getPlatformSettings();
 
+    const mapsConfigured = Boolean(
+      (process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim()
+    );
+    const geminiConfigured = Boolean((process.env.GEMINI_API_KEY || '').trim());
+
     res.json({
       timestamp: new Date().toISOString(),
-      users: userCounts,
+      users: {
+        total: userCounts.totalUsers,
+        active: userCounts.activeUsers,
+        deactivated: userCounts.deactivatedUsers,
+        admins: userCounts.adminCount,
+        publicUsers: userCounts.userCount,
+      },
+      monitoring: {
+        monitoredLocations: stations.length,
+        activeAlerts: activeThreats.length,
+        riskDistribution: riskCounts,
+      },
       monitoredLocationsCount: stations.length,
       riskClassificationCounts: riskCounts,
       activeThreatsCount: activeThreats.length,
       emergencyAlerts: {
+        pending: emergencyState.pendingCount,
+        total: emergencyState.counts.total,
+        sent: emergencyState.counts.sent,
+        failed: emergencyState.counts.failed,
         pendingApprovals: emergencyState.pendingCount,
         totalAlerts: emergencyState.counts.total,
         sentAlerts: emergencyState.counts.sent,
         failedAlerts: emergencyState.counts.failed,
       },
+      sms: smsDash.stats,
       smsStats: smsDash.stats,
       smsGateway: smsDash.gateway,
+      reports: {
+        total: reports.length,
+        pending: reports.filter((r) => r.status === 'PENDING').length,
+        underReview: reports.filter((r) => r.status === 'UNDER_REVIEW').length,
+        verified: reports.filter((r) => r.status === 'VERIFIED').length,
+        rejected: reports.filter((r) => r.status === 'REJECTED').length,
+      },
       reportsSummary: {
         total: reports.length,
         pending: reports.filter((r) => r.status === 'PENDING').length,
@@ -997,12 +1076,18 @@ async function bootstrap() {
         rejected: reports.filter((r) => r.status === 'REJECTED').length,
       },
       recentReports: reports.slice(0, 8),
+      services: {
+        firebaseAuthConfigured: Boolean(firebaseAdminProjectId),
+        textbeeConfigured: Boolean(smsDash.gateway.isConfigured),
+        googleMapsConfigured: mapsConfigured,
+        geminiConfigured,
+      },
       systemHealth: {
         backend: 'OPERATIONAL',
         firebaseAuth: firebaseAdminProjectId ? 'CONFIGURED' : 'UNAVAILABLE',
         textbeeSms: smsDash.gateway.isConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        googleMapsKey: Boolean((process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim()) ? 'CONFIGURED' : 'DEMO_OR_UNSET',
-        geminiAi: Boolean((process.env.GEMINI_API_KEY || '').trim()) ? 'CONFIGURED' : 'FALLBACK_ACTIVE',
+        googleMapsKey: mapsConfigured ? 'CONFIGURED' : 'DEMO_OR_UNSET',
+        geminiAi: geminiConfigured ? 'CONFIGURED' : 'FALLBACK_ACTIVE',
         maintenanceMode: settings.maintenanceMode,
       },
     });
@@ -1012,36 +1097,48 @@ async function bootstrap() {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const users = userProfileStore.listUsers(q);
     const allSubs = smsService.getSubscribersSummaryForAdmin();
+    const counts = userProfileStore.getSummaryCounts();
     const enriched = users.map((u) => {
       const sub = allSubs.find((s) => s.firebaseUid === u.uid) || null;
       const submittedReports = store.communityReports.filter((r) => r.reporter_uid === u.uid);
       const savedLocations = store.getUserLocationsForUser(u.uid);
+      const smsObj = sub
+        ? {
+            subscriberId: sub.id,
+            maskedPhone: sub.maskedPhone,
+            verified: sub.verified,
+            enabled: sub.enabled,
+            consentGiven: sub.consentGiven,
+            subscriptionsCount: sub.subscriptionsCount,
+          }
+        : null;
+      const recentList = submittedReports.slice(0, 5).map((r) => ({
+        id: r.id,
+        title: r.title || r.location_name,
+        location_name: r.location_name,
+        status: r.status,
+        severity: r.severity,
+        water_depth_cm: r.water_depth_cm,
+        created_at: r.created_at,
+      }));
       return {
         ...u,
         reportsCount: submittedReports.length,
         savedLocationsCount: savedLocations.length,
-        smsPreferences: sub
-          ? {
-              subscriberId: sub.id,
-              maskedPhone: sub.maskedPhone,
-              verified: sub.verified,
-              enabled: sub.enabled,
-              consentGiven: sub.consentGiven,
-              subscriptionsCount: sub.subscriptionsCount,
-            }
-          : null,
-        recentReports: submittedReports.slice(0, 5).map((r) => ({
-          id: r.id,
-          title: r.title || r.location_name,
-          location_name: r.location_name,
-          status: r.status,
-          severity: r.severity,
-          created_at: r.created_at,
-        })),
+        smsSummary: smsObj,
+        smsPreferences: smsObj,
+        reports: recentList,
+        recentReports: recentList,
       };
     });
     res.json({
-      counts: userProfileStore.getSummaryCounts(),
+      summary: {
+        total: counts.totalUsers,
+        active: counts.activeUsers,
+        deactivated: counts.deactivatedUsers,
+        admins: counts.adminCount,
+      },
+      counts,
       users: enriched,
     });
   });
@@ -1108,10 +1205,10 @@ async function bootstrap() {
       riskLevel: typeof b.riskLevel === 'string' ? b.riskLevel : 'CRITICAL',
       condition: typeof b.condition === 'string' ? b.condition : undefined,
       customMessage: String(b.message || b.customMessage || ''),
-      recipientScope: b.recipientScope || 'all_verified',
+      recipientScope: b.recipientScope || b.scope || 'all_verified',
       targetSubscriberIds: Array.isArray(b.targetSubscriberIds) ? b.targetSubscriberIds : undefined,
       confirmed: Boolean(b.confirmed),
-      actorName: req.userProfile?.email || req.userProfile?.displayName || 'Administrator',
+      actorName: req.userProfile?.email || req.userProfile?.displayName || 'Authorized User',
       idempotencyKey,
     });
 
@@ -1127,6 +1224,7 @@ async function bootstrap() {
     res.json({
       success: true,
       dispatchedCount: result.dispatchedCount,
+      submittedCount: result.dispatchedCount,
       failedCount: result.failedCount,
       recipientCount: result.recipientCount,
       alert: result.alert,
@@ -1142,7 +1240,7 @@ async function bootstrap() {
   });
 
   app.put(`${API_V1}/admin/settings`, requireAdmin, (req: AuthedRequest, res: Response) => {
-    const actor = req.userProfile?.email || req.userProfile?.displayName || 'Administrator';
+    const actor = req.userProfile?.email || req.userProfile?.displayName || 'Authorized User';
     const updated = store.updatePlatformSettings(req.body || {}, actor);
     res.json({
       success: true,
@@ -1151,9 +1249,29 @@ async function bootstrap() {
   });
 
   app.get(`${API_V1}/admin/audit-logs`, requireAdmin, (_req: Request, res: Response) => {
+    const rbacAuditEvents = userProfileStore.getAuditEvents(60);
+    const systemAuditLogs = [...store.auditLogs].reverse().slice(0, 60);
+    const unifiedLogs = [
+      ...rbacAuditEvents.map((evt) => ({
+        id: evt.id,
+        action: evt.action,
+        details: evt.details,
+        timestamp: evt.timestamp,
+      })),
+      ...systemAuditLogs.map((log) => ({
+        id: `sys_${log.id}`,
+        action: log.action_type,
+        details: `${log.actor}: ${log.details}`,
+        timestamp: log.timestamp,
+      })),
+    ]
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, 80);
+
     res.json({
-      rbacAuditEvents: userProfileStore.getAuditEvents(60),
-      systemAuditLogs: [...store.auditLogs].reverse().slice(0, 60),
+      logs: unifiedLogs,
+      rbacAuditEvents,
+      systemAuditLogs,
     });
   });
 
@@ -1161,30 +1279,38 @@ async function bootstrap() {
   // TextBee Automatic SMS Flood Alert Endpoints (/api/v1/sms/*)
   // ---------------------------------------------------------------------------
   const getSession = (req: AuthedRequest) => {
+    const isAdmin = req.userProfile?.role === 'admin';
     const explicitSession = smsService.resolveRequestSession(req.headers);
     if (explicitSession) {
-      if (explicitSession.role === 'admin' && req.userProfile?.role !== 'admin') {
+      if (!isAdmin && explicitSession.role === 'admin') {
         return null;
       }
       if (
         explicitSession.role === 'subscriber' &&
         explicitSession.subscriberId &&
         req.firebaseUser?.uid &&
+        !isAdmin &&
         !smsService.canAccessSubscriber(explicitSession.subscriberId, req.firebaseUser.uid)
       ) {
         return null;
       }
       return explicitSession;
     }
-    if (req.userProfile?.role === 'admin' && req.firebaseUser?.uid) {
-      const linked = smsService.getFirebaseLinkedSession(req.firebaseUser.uid);
-      if (linked?.subscriberId) {
-        return { role: 'admin' as const, subscriberId: linked.subscriberId, firebaseUid: req.firebaseUser.uid };
-      }
-      return { role: 'admin' as const, firebaseUid: req.firebaseUser.uid };
-    }
     if (req.firebaseUser?.uid) {
-      return smsService.getFirebaseLinkedSession(req.firebaseUser.uid);
+      const linked = smsService.getFirebaseLinkedSession(req.firebaseUser.uid);
+      if (isAdmin) {
+        return linked?.subscriberId
+          ? { role: 'admin' as const, subscriberId: linked.subscriberId, firebaseUid: req.firebaseUser.uid }
+          : { role: 'admin' as const, firebaseUid: req.firebaseUser.uid };
+      }
+      if (linked?.subscriberId) {
+        return {
+          role: 'subscriber' as const,
+          subscriberId: linked.subscriberId,
+          firebaseUid: req.firebaseUser.uid,
+        };
+      }
+      return { role: 'subscriber' as const, firebaseUid: req.firebaseUser.uid };
     }
     return null;
   };
@@ -1203,8 +1329,15 @@ async function bootstrap() {
     const isAdmin = req.userProfile?.role === 'admin';
     const session = getSession(req);
     res.json({
-      admin: isAdmin ? smsService.getAdminAuthStatus() : { hasAdminPasscode: true, canClaimInitialPasscode: false },
-      sessionRole: isAdmin ? 'admin' : session?.role || null,
+      admin: isAdmin
+        ? smsService.getAdminAuthStatus()
+        : {
+            passcodeClaimed: false,
+            passcodeConfigured: false,
+            authenticatedAsAdmin: false,
+          },
+      sessionRole: isAdmin ? 'admin' : 'subscriber',
+      isAdmin,
       subscriberId: session?.subscriberId || null,
     });
   });
@@ -1280,12 +1413,15 @@ async function bootstrap() {
       return;
     }
 
+    const isAdmin = req.userProfile?.role === 'admin';
     if (
-      req.userProfile?.role !== 'admin' &&
+      !isAdmin &&
       req.firebaseUser?.uid &&
       !smsService.canAccessSubscriber(subscriberId, req.firebaseUser.uid)
     ) {
-      res.status(403).json({ detail: 'Not authorized to verify this subscriber record.' });
+      res.status(403).json({
+        detail: 'You are not authorized to request verification for this subscriber.',
+      });
       return;
     }
 
@@ -1309,6 +1445,18 @@ async function bootstrap() {
 
     if (!subscriberId || !code) {
       res.status(400).json({ detail: 'Subscriber ID and 6-digit verification code are required.' });
+      return;
+    }
+
+    const isAdmin = req.userProfile?.role === 'admin';
+    if (
+      !isAdmin &&
+      req.firebaseUser?.uid &&
+      !smsService.canAccessSubscriber(subscriberId, req.firebaseUser.uid)
+    ) {
+      res.status(403).json({
+        detail: 'You are not authorized to confirm verification for this subscriber.',
+      });
       return;
     }
 
@@ -1460,12 +1608,12 @@ async function bootstrap() {
   });
 
   app.get(`${API_V1}/sms/dashboard`, (req: AuthedRequest, res: Response) => {
-    const isAdmin = req.userProfile?.role === 'admin';
     const session = getSession(req);
+    const isAdmin = req.userProfile?.role === 'admin';
     res.json(
       smsService.getDashboardData({
         isAdmin,
-        subscriberId: !isAdmin ? session?.subscriberId : undefined,
+        subscriberId: session?.subscriberId,
         firebaseUid: req.firebaseUser?.uid,
       })
     );
@@ -1477,14 +1625,17 @@ async function bootstrap() {
   });
 
   app.post(`${API_V1}/sms/test-sms`, async (req: AuthedRequest, res: Response) => {
-    const isAdmin = req.userProfile?.role === 'admin';
     const session = getSession(req);
+    const isAdmin = req.userProfile?.role === 'admin';
     const b = req.body || {};
+    const phoneTrimmed = String(b.phoneNumber || '').trim();
 
-    if (!isAdmin) {
-      const subId = session?.subscriberId || (req.firebaseUser?.uid ? smsService.getSubscriberByFirebaseUid(req.firebaseUser.uid)?.id : undefined);
+    if (!phoneTrimmed) {
+      const subId =
+        session?.subscriberId ||
+        (req.firebaseUser?.uid ? smsService.getSubscriberByFirebaseUid(req.firebaseUser.uid)?.id : undefined);
       if (!subId) {
-        res.status(403).json({ detail: 'Register and verify your own mobile phone number first to run a self-test SMS.' });
+        res.status(400).json({ detail: 'Register and verify your mobile number first to run a self-test SMS.' });
         return;
       }
       const result = await smsService.sendSubscriberSelfTestSms(subId, b.locationName);
@@ -1497,10 +1648,16 @@ async function bootstrap() {
       return;
     }
 
-    // Admin path
+    if (!isAdmin) {
+      res.status(403).json({
+        detail: 'Administrator privileges required to dispatch manual test SMS to arbitrary phone numbers.',
+      });
+      return;
+    }
+
     const result = await smsService.sendManualTestSms({
       countryCode: b.countryCode || '+91',
-      phoneNumber: String(b.phoneNumber || ''),
+      phoneNumber: phoneTrimmed,
       locationName: b.locationName,
       riskScore: b.riskScore !== undefined ? Number(b.riskScore) : 92,
       condition: b.condition,
@@ -1550,16 +1707,16 @@ async function bootstrap() {
 
   // ---------------------------------------------------------------------------
   // Smart Emergency Flood Alert Approval System (/api/v1/emergency-alerts/*)
-  // User gets read-only published/personal notifications; Broadcast/Approve/Retry/Dismiss ADMIN-ONLY
+  // Role-scoped: Admin sees approval queue & all logs; User sees approved advisories & own notifications
   // ---------------------------------------------------------------------------
   app.get(`${API_V1}/emergency-alerts`, (req: AuthedRequest, res: Response) => {
-    const isAdmin = req.userProfile?.role === 'admin';
     const session = getSession(req);
+    const isAdmin = req.userProfile?.role === 'admin';
     const filter = req.query.filter ? String(req.query.filter) : 'all';
     res.json(
       smsService.getEmergencyAlertsState({
         isAdmin,
-        subscriberId: !isAdmin ? session?.subscriberId : undefined,
+        subscriberId: session?.subscriberId,
         firebaseUid: req.firebaseUser?.uid,
         filter,
       })
@@ -1687,6 +1844,144 @@ async function bootstrap() {
     }
     const outcome = smsService.handleWebhookEvent(req.body || {});
     res.json({ success: true, ...outcome });
+  });
+
+  // ---------------------------------------------------------------------------
+  // IoT Sensor Data Monitoring Endpoints (/api/v1/sensors/*)
+  // Strict Live Hardware vs Demo Preview isolation; never auto-triggers SMS
+  // ---------------------------------------------------------------------------
+  app.get(`${API_V1}/sensors/overview`, (req: AuthedRequest, res: Response) => {
+    const overview = sensorService.getOverview({
+      mode: req.query.mode,
+      category: req.query.category,
+      locationId: req.query.locationId,
+      includeInactive: String(req.query.includeInactive || '') === 'true',
+    });
+    res.json(overview);
+  });
+
+  app.get(`${API_V1}/sensors/alerts`, (req: AuthedRequest, res: Response) => {
+    res.json(
+      sensorService.getAlerts({
+        mode: req.query.mode,
+        severity: typeof req.query.severity === 'string' ? req.query.severity : undefined,
+      })
+    );
+  });
+
+  app.get(`${API_V1}/sensors/compare`, (req: AuthedRequest, res: Response) => {
+    const rawIds = typeof req.query.ids === 'string' ? req.query.ids : '';
+    const sensorIds = rawIds
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    res.json(
+      sensorService.compareSensors({
+        sensorIds,
+        mode: req.query.mode,
+        range: typeof req.query.range === 'string' ? req.query.range : '24h',
+        from: typeof req.query.from === 'string' ? req.query.from : undefined,
+        to: typeof req.query.to === 'string' ? req.query.to : undefined,
+      })
+    );
+  });
+
+  app.get(`${API_V1}/sensors/:sensorId/history`, (req: AuthedRequest, res: Response) => {
+    const sensorId = String(req.params.sensorId || '').trim();
+    const history = sensorService.getSensorHistory({
+      sensorId,
+      mode: req.query.mode,
+      range: typeof req.query.range === 'string' ? req.query.range : '24h',
+      from: typeof req.query.from === 'string' ? req.query.from : undefined,
+      to: typeof req.query.to === 'string' ? req.query.to : undefined,
+    });
+    if (!history) {
+      res.status(404).json({ detail: `Sensor '${sensorId}' not found.` });
+      return;
+    }
+    res.json(history);
+  });
+
+  app.post(`${API_V1}/sensors`, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const result = sensorService.registerSensor(req.body || {});
+    if (!result.ok) {
+      res.status(result.statusCode || 400).json({ detail: result.error });
+      return;
+    }
+    store.auditLogs.push({
+      id: store.auditLogs.length + 1,
+      action_type: 'SENSOR_REGISTERED',
+      actor: req.userProfile?.email || req.userProfile?.displayName || 'Operator',
+      details: `Registered ${result.sensor?.isDemo ? 'demo' : 'live'} sensor ${result.sensor?.sensorId} (${result.sensor?.sensorType})`,
+      timestamp: new Date().toISOString(),
+    });
+    res.status(201).json({ success: true, sensor: result.sensor });
+  });
+
+  app.put(`${API_V1}/sensors/:sensorId`, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const sensorId = String(req.params.sensorId || '').trim();
+    const result = sensorService.updateSensor(sensorId, req.body || {});
+    if (!result.ok) {
+      res.status(result.statusCode || 400).json({ detail: result.error });
+      return;
+    }
+    res.json({ success: true, sensor: result.sensor });
+  });
+
+  app.delete(`${API_V1}/sensors/:sensorId`, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const sensorId = String(req.params.sensorId || '').trim();
+    const soft = String(req.query.soft || '') === 'true';
+    const result = sensorService.deleteSensor(sensorId, {
+      mode: req.query.mode,
+      soft,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode || 404).json({ detail: result.error });
+      return;
+    }
+    res.json({
+      success: true,
+      removed: result.removed,
+      deactivated: result.deactivated,
+    });
+  });
+
+  app.post(`${API_V1}/sensors/ingest`, (req: AuthedRequest, res: Response) => {
+    const providedKey = typeof req.headers['x-sensor-key'] === 'string' ? req.headers['x-sensor-key'].trim() : '';
+    const expectedKey = (process.env.SENSOR_INGEST_API_KEY || '').trim();
+
+    if (providedKey) {
+      if (!expectedKey) {
+        res.status(503).json({ detail: 'SENSOR_INGEST_API_KEY is not configured on server.' });
+        return;
+      }
+      const a = Buffer.from(providedKey);
+      const b = Buffer.from(expectedKey);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        res.status(401).json({ detail: 'Invalid hardware sensor ingestion API key.' });
+        return;
+      }
+    } else if (!req.firebaseUser) {
+      res.status(401).json({ detail: 'Authentication or valid X-Sensor-Key required.' });
+      return;
+    } else if (req.userProfile?.role !== 'admin') {
+      res.status(403).json({
+        detail: 'Administrator privileges or hardware ingestion key required to ingest live sensor telemetry.',
+        code: 'admin_required',
+      });
+      return;
+    }
+
+    const result = sensorService.ingestLiveReading(req.body || {});
+    if (!result.ok) {
+      res.status(result.statusCode || 400).json({ detail: result.error });
+      return;
+    }
+    res.status(202).json({
+      success: true,
+      reading: result.reading,
+      sensor: result.sensor,
+    });
   });
 
   // Periodic background risk & threat evaluation every 30s (creates approval requests if CRITICAL, never auto-sends SMS)

@@ -1,41 +1,98 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState } from 'react';
 
+function parseAccentRgb() {
+  if (typeof window === 'undefined' || !document.documentElement) {
+    return [34, 211, 238];
+  }
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim();
+  const parts = raw
+    .split(',')
+    .map((p) => Number(p.trim()))
+    .filter((n) => Number.isFinite(n));
+  if (parts.length === 3) {
+    return [
+      Math.max(0, Math.min(255, parts[0])),
+      Math.max(0, Math.min(255, parts[1])),
+      Math.max(0, Math.min(255, parts[2])),
+    ];
+  }
+  return [34, 211, 238];
+}
+
+function isDocumentLightTheme() {
+  if (typeof document === 'undefined' || !document.documentElement) return false;
+  return document.documentElement.getAttribute('data-theme') === 'light';
+}
+
 /**
- * Interactive 2D Hydrological Wave-Equation + Caustic Water Canvas
- * - Continuous directional ambient water flow & subtle rainfall droplets
- * - Pointer move pushes/repels surface water outward along cursor trajectory
- * - Multi-touch & click spawns concentric expanding water ripples
- * - Scroll / wheel modulates wave drift & parallax caustics
- * - Respects prefers-reduced-motion and pauses when tab is hidden
+ * Interactive 2D Hydrological Wave-Equation + Caustic + Sparkle Water Canvas
+ * Variants:
+ * - "auth": rich midnight hydrological glass login portal backdrop
+ * - "dashboard": readability-safe interactive water layer adapting to Dark/Light + custom accent theme
+ * - "logout": flood-vanish receding water animation (water level drains cleanly downward & ripples dissipate)
  */
 const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackground(
-  { children },
+  { children, variant = 'auth', className = '', onDrainComplete },
   ref
 ) {
   const canvasRef = useRef(null);
   const ripplesRef = useRef([]);
+  const sparklesRef = useRef([]);
   const simRef = useRef(null);
+  const themeStateRef = useRef({
+    isLight: isDocumentLightTheme(),
+    accentRgb: parseAccentRgb(),
+  });
+  const onDrainCompleteRef = useRef(onDrainComplete);
+  onDrainCompleteRef.current = onDrainComplete;
+
   const [reducedMotion, setReducedMotion] = useState(false);
+
+  const spawnSparkles = (x, y, count = 4) => {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * 24;
+      sparklesRef.current.push({
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: -0.2 - Math.random() * 0.4,
+        radius: 1.1 + Math.random() * 1.9,
+        alpha: 0.55 + Math.random() * 0.4,
+        decay: 0.022 + Math.random() * 0.018,
+      });
+    }
+    if (sparklesRef.current.length > 72) {
+      sparklesRef.current.splice(0, sparklesRef.current.length - 72);
+    }
+  };
 
   const injectRipple = (clientX, clientY, strength = 1.0, radiusPx = 140) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const nx = (clientX - rect.left) / Math.max(1, rect.width);
-    const ny = (clientY - rect.top) / Math.max(1, rect.height);
+    const lx = clientX - rect.left;
+    const ly = clientY - rect.top;
+    const nx = lx / Math.max(1, rect.width);
+    const ny = ly / Math.max(1, rect.height);
     if (nx < -0.1 || nx > 1.1 || ny < -0.1 || ny > 1.1) return;
 
+    const maxAlpha = variant === 'dashboard' ? 0.48 : 0.65;
     ripplesRef.current.push({
-      x: clientX - rect.left,
-      y: clientY - rect.top,
+      x: lx,
+      y: ly,
       r: 8,
       maxR: radiusPx * (0.85 + Math.random() * 0.35),
-      alpha: Math.min(0.65, 0.42 * strength),
+      alpha: Math.min(maxAlpha, (variant === 'dashboard' ? 0.34 : 0.42) * strength),
       speed: 2.3 + strength * 0.9,
-      lineWidth: 1.5 + strength * 0.8,
+      lineWidth: 1.4 + strength * 0.75,
     });
-    if (ripplesRef.current.length > 32) {
+    if (ripplesRef.current.length > 28) {
       ripplesRef.current.shift();
+    }
+
+    if (variant !== 'logout') {
+      spawnSparkles(lx, ly, variant === 'dashboard' ? 5 : 4);
     }
 
     const sim = simRef.current;
@@ -61,7 +118,7 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
 
   useImperativeHandle(ref, () => ({
     spawnRippleAt: (clientX, clientY, strength = 1.2) => {
-      injectRipple(clientX, clientY, strength, 190);
+      injectRipple(clientX, clientY, strength, 180);
     },
   }));
 
@@ -74,11 +131,32 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
+  // Track dark/light & accent CSS theme updates reactively
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const syncTheme = () => {
+      themeStateRef.current = {
+        isLight: isDocumentLightTheme(),
+        accentRgb: parseAccentRgb(),
+      };
+    };
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-theme-mode', 'style'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
+
+    const isDashboard = variant === 'dashboard';
+    const isLogout = variant === 'logout';
 
     const cols = 128;
     const rows = 80;
@@ -88,20 +166,36 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
     const sim = { cols, rows, curr, prev };
     simRef.current = sim;
 
-    // Offscreen low-res heightfield buffer for silky caustic surface shading
+    if (isLogout) {
+      // Seed gentle initial surface wave energy that drains away
+      for (let k = 0; k < 6; k++) {
+        const cx = Math.floor((0.15 + k * 0.14) * cols);
+        const cy = Math.floor(0.4 * rows);
+        prev[cy * cols + cx] = -140;
+      }
+      ripplesRef.current.push({
+        x: window.innerWidth * 0.5,
+        y: window.innerHeight * 0.45,
+        r: 20,
+        maxR: Math.max(window.innerWidth, window.innerHeight) * 0.6,
+        alpha: 0.45,
+        speed: 4.2,
+        lineWidth: 1.8,
+      });
+    }
+
     const offscreen = document.createElement('canvas');
     offscreen.width = cols;
     offscreen.height = rows;
     const offCtx = offscreen.getContext('2d');
     const imgData = offCtx ? offCtx.createImageData(cols, rows) : null;
 
-    // Subtle atmospheric rain drops & underwater suspended particles
-    const rainDrops = Array.from({ length: 46 }, () => ({
+    const rainDrops = Array.from({ length: isDashboard ? 24 : 46 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      len: 14 + Math.random() * 22,
-      speed: 0.008 + Math.random() * 0.009,
-      alpha: 0.07 + Math.random() * 0.14,
+      len: 12 + Math.random() * 18,
+      speed: 0.007 + Math.random() * 0.008,
+      alpha: isDashboard ? 0.04 + Math.random() * 0.08 : 0.07 + Math.random() * 0.14,
     }));
 
     let width = window.innerWidth;
@@ -122,24 +216,35 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
     let scrollBoost = 0;
     let lastPointer = null;
     let pointerActive = { x: -1, y: -1, lastMove: 0 };
+    let lastSparkleMs = 0;
+    const logoutStartMs = performance.now();
+    let drainNotified = false;
 
     const pushWaterRepel = (clientX, clientY) => {
+      if (isLogout) return;
       const rect = canvas.getBoundingClientRect();
-      const nx = (clientX - rect.left) / Math.max(1, rect.width);
-      const ny = (clientY - rect.top) / Math.max(1, rect.height);
+      const lx = clientX - rect.left;
+      const ly = clientY - rect.top;
+      const nx = lx / Math.max(1, rect.width);
+      const ny = ly / Math.max(1, rect.height);
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
 
-      pointerActive = { x: nx, y: ny, lastMove: performance.now() };
+      const nowMs = performance.now();
+      pointerActive = { x: nx, y: ny, lastMove: nowMs };
       const vx = lastPointer ? nx - lastPointer.x : 0;
       const vy = lastPointer ? ny - lastPointer.y : 0;
       const speed = Math.min(0.08, Math.hypot(vx, vy));
       lastPointer = { x: nx, y: ny };
 
+      if (speed > 0.008 && nowMs - lastSparkleMs > 55) {
+        lastSparkleMs = nowMs;
+        spawnSparkles(lx, ly, isDashboard ? 2 : 1);
+      }
+
       const gx = Math.floor(nx * (cols - 4)) + 2;
       const gy = Math.floor(ny * (rows - 4)) + 2;
-      const impulse = 42 + speed * 2600;
+      const impulse = (isDashboard ? 34 : 42) + speed * 2300;
 
-      // Repel outward: depress center and lift surrounding ring along movement direction
       for (let dy = -3; dy <= 3; dy++) {
         for (let dx = -3; dx <= 3; dx++) {
           const ix = gx + dx;
@@ -160,33 +265,33 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
     };
 
     const onPointerMove = (e) => {
-      if (reducedMotion) return;
+      if (reducedMotion || isLogout) return;
       pushWaterRepel(e.clientX, e.clientY);
     };
 
     const onPointerDown = (e) => {
-      if (reducedMotion) return;
-      injectRipple(e.clientX, e.clientY, 1.15, 165);
+      if (reducedMotion || isLogout) return;
+      injectRipple(e.clientX, e.clientY, isDashboard ? 0.95 : 1.15, isDashboard ? 145 : 165);
     };
 
     const onTouchStart = (e) => {
-      if (reducedMotion) return;
+      if (reducedMotion || isLogout) return;
       for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        injectRipple(t.clientX, t.clientY, 1.2, 160);
+        const touch = e.changedTouches[i];
+        injectRipple(touch.clientX, touch.clientY, isDashboard ? 1.0 : 1.2, 155);
       }
     };
 
     const onTouchMove = (e) => {
-      if (reducedMotion) return;
+      if (reducedMotion || isLogout) return;
       if (e.touches[0]) {
         pushWaterRepel(e.touches[0].clientX, e.touches[0].clientY);
       }
     };
 
     const onWheel = (e) => {
-      if (reducedMotion) return;
-      scrollBoost = Math.min(2.6, scrollBoost + Math.min(0.65, Math.abs(e.deltaY) * 0.0025));
+      if (reducedMotion || isLogout) return;
+      scrollBoost = Math.min(2.2, scrollBoost + Math.min(0.55, Math.abs(e.deltaY) * 0.0022));
     };
 
     window.addEventListener('resize', resize, { passive: true });
@@ -201,56 +306,80 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
     let paused = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const drawStaticFrame = () => {
+      const { isLight, accentRgb } = themeStateRef.current;
+      const [ar, ag, ab] = accentRgb;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const grad = ctx.createLinearGradient(0, 0, width, height);
-      grad.addColorStop(0, '#040b18');
-      grad.addColorStop(0.5, '#071b33');
-      grad.addColorStop(1, '#041224');
+      if (isDashboard && isLight) {
+        grad.addColorStop(0, '#eaf3fb');
+        grad.addColorStop(0.5, '#e2eef8');
+        grad.addColorStop(1, '#edf4fa');
+      } else {
+        grad.addColorStop(0, '#040b18');
+        grad.addColorStop(0.5, '#07172b');
+        grad.addColorStop(1, '#050e1c');
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
-      const glow = ctx.createRadialGradient(
-        width * 0.35,
-        height * 0.35,
-        20,
-        width * 0.35,
-        height * 0.35,
-        width * 0.65
-      );
-      glow.addColorStop(0, 'rgba(6, 182, 212, 0.16)');
-      glow.addColorStop(1, 'rgba(6, 182, 212, 0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, width, height);
+      if (!isLogout) {
+        const glow = ctx.createRadialGradient(
+          width * 0.35,
+          height * 0.25,
+          20,
+          width * 0.35,
+          height * 0.25,
+          width * 0.65
+        );
+        glow.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${isDashboard ? 0.1 : 0.16})`);
+        glow.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, width, height);
+      }
     };
 
-    const tick = () => {
+    const tick = (nowMs) => {
       if (paused) return;
       if (reducedMotion) {
         drawStaticFrame();
         return;
       }
 
-      t += 0.018 + scrollBoost * 0.015;
+      const { isLight, accentRgb } = themeStateRef.current;
+      const [ar, ag, ab] = accentRgb;
+
+      // Logout receding drain progress (0 -> 1 over ~1250ms)
+      let drainProgress = 0;
+      if (isLogout) {
+        drainProgress = Math.min(1, Math.max(0, (nowMs - logoutStartMs) / 1250));
+        if (drainProgress >= 1 && !drainNotified) {
+          drainNotified = true;
+          onDrainCompleteRef.current?.();
+        }
+      }
+      const waterVisibility = isLogout ? Math.max(0, 1 - drainProgress) : 1;
+
+      t += (isLogout ? 0.028 : 0.016) + scrollBoost * 0.014;
       scrollBoost *= 0.94;
 
-      // Inject gentle natural ocean/urban-flood current oscillations & occasional raindrops
-      if (Math.random() < 0.09) {
+      if (!isLogout && Math.random() < (isDashboard ? 0.055 : 0.09)) {
         const rx = 3 + Math.floor(Math.random() * (cols - 6));
         const ry = 3 + Math.floor(Math.random() * (rows - 6));
-        prev[ry * cols + rx] -= 42 + Math.random() * 45;
-      }
-
-      // Continuous pointer repel aura while cursor is stationary inside viewport
-      if (performance.now() - pointerActive.lastMove < 1200 && pointerActive.x >= 0) {
-        const gx = Math.floor(pointerActive.x * (cols - 4)) + 2;
-        const gy = Math.floor(pointerActive.y * (rows - 4)) + 2;
-        if (gx > 1 && gx < cols - 1 && gy > 1 && gy < rows - 1) {
-          prev[gy * cols + gx] -= 10;
+        prev[ry * cols + rx] -= (isDashboard ? 28 : 42) + Math.random() * 38;
+        if (isDashboard && Math.random() < 0.35) {
+          spawnSparkles((rx / cols) * width, (ry / rows) * height, 1);
         }
       }
 
-      // 2D wave equation update
-      const damping = 0.968;
+      if (!isLogout && nowMs - pointerActive.lastMove < 1200 && pointerActive.x >= 0) {
+        const gx = Math.floor(pointerActive.x * (cols - 4)) + 2;
+        const gy = Math.floor(pointerActive.y * (rows - 4)) + 2;
+        if (gx > 1 && gx < cols - 1 && gy > 1 && gy < rows - 1) {
+          prev[gy * cols + gx] -= isDashboard ? 7 : 10;
+        }
+      }
+
+      const damping = isLogout ? 0.93 : 0.968;
       for (let y = 1; y < rows - 1; y++) {
         const rowOff = y * cols;
         for (let x = 1; x < cols - 1; x++) {
@@ -261,7 +390,6 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
         }
       }
 
-      // Swap wave buffers
       for (let i = 0; i < size; i++) {
         const tmp = prev[i];
         prev[i] = curr[i];
@@ -270,18 +398,43 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Deep Navy -> Midnight Aqua base backdrop
+      // Base background gradient adapting cleanly to Dark / Light / Logout calm backdrop
       const baseGrad = ctx.createLinearGradient(0, 0, width * 0.7, height);
-      baseGrad.addColorStop(0, '#030916');
-      baseGrad.addColorStop(0.45, '#07172d');
-      baseGrad.addColorStop(0.85, '#08203c');
-      baseGrad.addColorStop(1, '#040e1f');
+      if (isDashboard && isLight) {
+        baseGrad.addColorStop(0, '#eef4fa');
+        baseGrad.addColorStop(0.5, '#e3eef7');
+        baseGrad.addColorStop(1, '#eaf2f9');
+      } else if (isLogout) {
+        baseGrad.addColorStop(0, '#040914');
+        baseGrad.addColorStop(0.6, '#071222');
+        baseGrad.addColorStop(1, '#040a16');
+      } else {
+        baseGrad.addColorStop(0, '#040a16');
+        baseGrad.addColorStop(0.45, '#07162a');
+        baseGrad.addColorStop(0.85, '#091f39');
+        baseGrad.addColorStop(1, '#050e1e');
+      }
       ctx.fillStyle = baseGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Render wave heightfield normals as luminous underwater caustics
-      if (offCtx && imgData) {
+      // If receding during logout, clip active water region to the draining waterline
+      ctx.save();
+      if (isLogout) {
+        const waterlineY = height * (drainProgress * 1.12);
+        ctx.beginPath();
+        ctx.rect(0, waterlineY, width, Math.max(0, height - waterlineY));
+        ctx.clip();
+      }
+
+      // Luminous underwater caustics modulated by wave normals + theme accent RGB
+      if (offCtx && imgData && waterVisibility > 0.02) {
         const data = imgData.data;
+        const causticOpacityScale = isDashboard
+          ? isLight
+            ? 0.42
+            : 0.56
+          : 0.92 * waterVisibility;
+
         for (let y = 1; y < rows - 1; y++) {
           const rowOff = y * cols;
           for (let x = 1; x < cols - 1; x++) {
@@ -289,98 +442,141 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
             const dx = prev[i + 1] - prev[i - 1];
             const dy = prev[i + cols] - prev[i - cols];
             const ambientWave =
-              Math.sin(x * 0.16 - t * 1.35 + y * 0.08) * 0.5 +
-              Math.cos(y * 0.21 + t * 0.9 - x * 0.06) * 0.5;
-            const caustic = Math.max(0, Math.min(1, (dx * 0.015 + dy * 0.015) + ambientWave * 0.22));
+              Math.sin(x * 0.16 - t * 1.3 + y * 0.08) * 0.5 +
+              Math.cos(y * 0.2 + t * 0.85 - x * 0.06) * 0.5;
+            const caustic = Math.max(0, Math.min(1, dx * 0.015 + dy * 0.015 + ambientWave * 0.22));
             const idx = i * 4;
-            data[idx] = Math.round(6 + caustic * 36); // R
-            data[idx + 1] = Math.round(28 + caustic * 155); // G
-            data[idx + 2] = Math.round(62 + caustic * 190); // B
-            data[idx + 3] = Math.round(45 + caustic * 115); // A
+            if (isDashboard && isLight) {
+              data[idx] = Math.round(115 + caustic * ar * 0.45);
+              data[idx + 1] = Math.round(170 + caustic * ag * 0.32);
+              data[idx + 2] = Math.round(215 + caustic * Math.max(110, ab) * 0.2);
+              data[idx + 3] = Math.round((18 + caustic * 68) * causticOpacityScale);
+            } else {
+              data[idx] = Math.round(6 + caustic * Math.max(40, ar * 0.55));
+              data[idx + 1] = Math.round(28 + caustic * Math.max(125, ag * 0.78));
+              data[idx + 2] = Math.round(62 + caustic * Math.max(170, ab * 0.85));
+              data[idx + 3] = Math.round((34 + caustic * 105) * causticOpacityScale);
+            }
           }
         }
         offCtx.putImageData(imgData, 0, 0);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = isDashboard && isLight ? 'multiply' : 'screen';
         ctx.drawImage(offscreen, 0, 0, width, height);
         ctx.restore();
       }
 
-      // Layered flowing Gerstner-inspired wave ribbons across lower & mid bands
-      ctx.save();
-      const bands = [
-        { yBase: 0.62, amp: 18, freq: 0.006, speed: 0.9, color: 'rgba(14, 165, 233, 0.09)' },
-        { yBase: 0.72, amp: 22, freq: 0.008, speed: 1.25, color: 'rgba(34, 211, 238, 0.11)' },
-        { yBase: 0.83, amp: 16, freq: 0.01, speed: 1.55, color: 'rgba(6, 182, 212, 0.13)' },
-      ];
-      for (const band of bands) {
-        ctx.beginPath();
-        const baseY = height * band.yBase;
-        ctx.moveTo(0, height);
-        for (let x = 0; x <= width + 24; x += 24) {
-          let pointerPushY = 0;
-          if (pointerActive.x >= 0) {
-            const px = pointerActive.x * width;
-            const py = pointerActive.y * height;
-            const d = Math.hypot(x - px, baseY - py);
-            if (d < 210) {
-              pointerPushY = ((210 - d) / 210) * 26 * Math.sign(baseY - py || 1);
-            }
-          }
-          const y =
-            baseY +
-            Math.sin(x * band.freq + t * band.speed) * band.amp +
-            Math.cos(x * band.freq * 1.7 - t * 0.7) * (band.amp * 0.45) +
-            pointerPushY;
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(width, height);
-        ctx.closePath();
-        ctx.fillStyle = band.color;
-        ctx.fill();
-      }
-      ctx.restore();
+      // Layered flowing wave bands (subtle on dashboard for crisp text contrast)
+      if (waterVisibility > 0.02) {
+        ctx.save();
+        const bandAlphaScale = (isDashboard ? (isLight ? 0.48 : 0.6) : 1) * waterVisibility;
+        const bands = [
+          {
+            yBase: isLogout ? 0.18 + drainProgress * 0.85 : 0.62,
+            amp: isLogout ? 26 * waterVisibility : 16,
+            freq: 0.006,
+            speed: 0.9,
+            color: `rgba(${ar}, ${ag}, ${ab}, ${(0.08 * bandAlphaScale).toFixed(3)})`,
+          },
+          {
+            yBase: isLogout ? 0.34 + drainProgress * 0.72 : 0.74,
+            amp: isLogout ? 22 * waterVisibility : 20,
+            freq: 0.008,
+            speed: 1.25,
+            color: `rgba(${Math.max(14, ar)}, ${Math.max(165, ag)}, ${Math.max(220, ab)}, ${(
+              0.1 * bandAlphaScale
+            ).toFixed(3)})`,
+          },
+          {
+            yBase: isLogout ? 0.52 + drainProgress * 0.55 : 0.85,
+            amp: isLogout ? 16 * waterVisibility : 14,
+            freq: 0.01,
+            speed: 1.55,
+            color: `rgba(6, 182, 212, ${(0.11 * bandAlphaScale).toFixed(3)})`,
+          },
+        ];
 
-      // Atmospheric subtle rainfall streaks
-      ctx.save();
-      ctx.lineWidth = 1;
-      for (const drop of rainDrops) {
-        drop.y += drop.speed * (1 + scrollBoost * 0.4);
-        drop.x -= drop.speed * 0.16;
-        if (drop.y > 1.05) {
-          drop.y = -0.05;
-          drop.x = Math.random();
+        for (const band of bands) {
+          ctx.beginPath();
+          const baseY = height * band.yBase;
+          ctx.moveTo(0, height);
+          for (let x = 0; x <= width + 24; x += 24) {
+            let pointerPushY = 0;
+            if (!isLogout && pointerActive.x >= 0) {
+              const px = pointerActive.x * width;
+              const py = pointerActive.y * height;
+              const d = Math.hypot(x - px, baseY - py);
+              if (d < 200) {
+                pointerPushY = ((200 - d) / 200) * 22 * Math.sign(baseY - py || 1);
+              }
+            }
+            const y =
+              baseY +
+              Math.sin(x * band.freq + t * band.speed) * band.amp +
+              Math.cos(x * band.freq * 1.7 - t * 0.7) * (band.amp * 0.45) +
+              pointerPushY;
+            ctx.lineTo(x, y);
+          }
+          ctx.lineTo(width, height);
+          ctx.closePath();
+          ctx.fillStyle = band.color;
+          ctx.fill();
         }
-        if (drop.x < -0.05) drop.x = 1.02;
-        const sx = drop.x * width;
-        const sy = drop.y * height;
-        ctx.strokeStyle = `rgba(125, 211, 252, ${drop.alpha})`;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx - 3, sy + drop.len);
-        ctx.stroke();
+        ctx.restore();
       }
-      ctx.restore();
+
+      // Subtle atmospheric rainfall streaks (hidden during calm logout vanish)
+      if (!isLogout) {
+        ctx.save();
+        ctx.lineWidth = 1;
+        for (const drop of rainDrops) {
+          drop.y += drop.speed * (1 + scrollBoost * 0.35);
+          drop.x -= drop.speed * 0.16;
+          if (drop.y > 1.05) {
+            drop.y = -0.05;
+            drop.x = Math.random();
+          }
+          if (drop.x < -0.05) drop.x = 1.02;
+          const sx = drop.x * width;
+          const sy = drop.y * height;
+          ctx.strokeStyle =
+            isDashboard && isLight
+              ? `rgba(14, 116, 144, ${drop.alpha * 0.85})`
+              : `rgba(${Math.max(125, ar)}, ${Math.max(211, ag)}, 252, ${drop.alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx - 3, sy + drop.len);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Concentric touch/click shock ripples
       ctx.save();
       for (let i = ripplesRef.current.length - 1; i >= 0; i--) {
         const rp = ripplesRef.current[i];
         rp.r += rp.speed;
-        rp.alpha *= 0.962;
-        if (rp.r >= rp.maxR || rp.alpha < 0.015) {
+        rp.alpha *= isLogout ? 0.93 : 0.96;
+        if (rp.r >= rp.maxR || rp.alpha < 0.012) {
           ripplesRef.current.splice(i, 1);
           continue;
         }
-        ctx.strokeStyle = `rgba(103, 232, 249, ${rp.alpha.toFixed(3)})`;
+        const effectiveAlpha = rp.alpha * waterVisibility;
+        ctx.strokeStyle =
+          isDashboard && isLight
+            ? `rgba(2, 132, 199, ${effectiveAlpha.toFixed(3)})`
+            : `rgba(${Math.max(103, ar)}, ${Math.max(215, ag)}, 249, ${effectiveAlpha.toFixed(3)})`;
         ctx.lineWidth = rp.lineWidth;
         ctx.beginPath();
         ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
         ctx.stroke();
 
         if (rp.r > 18) {
-          ctx.strokeStyle = `rgba(56, 189, 248, ${(rp.alpha * 0.55).toFixed(3)})`;
+          ctx.strokeStyle =
+            isDashboard && isLight
+              ? `rgba(14, 165, 233, ${(effectiveAlpha * 0.5).toFixed(3)})`
+              : `rgba(56, 189, 248, ${(effectiveAlpha * 0.55).toFixed(3)})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(rp.x, rp.y, rp.r * 0.62, 0, Math.PI * 2);
@@ -388,6 +584,32 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
         }
       }
       ctx.restore();
+
+      // Brief sparkling aqua highlights on surface ripples & pointer motion
+      if (!isLogout && sparklesRef.current.length > 0) {
+        ctx.save();
+        for (let i = sparklesRef.current.length - 1; i >= 0; i--) {
+          const sp = sparklesRef.current[i];
+          sp.x += sp.vx;
+          sp.y += sp.vy;
+          sp.alpha -= sp.decay;
+          if (sp.alpha <= 0.02) {
+            sparklesRef.current.splice(i, 1);
+            continue;
+          }
+          const glintColor =
+            isDashboard && isLight
+              ? `rgba(14, 165, 233, ${sp.alpha.toFixed(3)})`
+              : `rgba(224, 247, 255, ${sp.alpha.toFixed(3)})`;
+          ctx.fillStyle = glintColor;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore(); // end logout drain clip
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -403,6 +625,20 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
 
     if (reducedMotion) {
       drawStaticFrame();
+      if (isLogout) {
+        const timer = window.setTimeout(() => onDrainCompleteRef.current?.(), 320);
+        return () => {
+          window.clearTimeout(timer);
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+          window.removeEventListener('resize', resize);
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerdown', onPointerDown);
+          window.removeEventListener('touchstart', onTouchStart);
+          window.removeEventListener('touchmove', onTouchMove);
+          window.removeEventListener('wheel', onWheel);
+          simRef.current = null;
+        };
+      }
     } else {
       rafId = window.requestAnimationFrame(tick);
     }
@@ -418,17 +654,16 @@ const InteractiveWaterBackground = forwardRef(function InteractiveWaterBackgroun
       window.removeEventListener('wheel', onWheel);
       simRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, variant]);
 
   return (
     <div
-      className="auth-water-viewport"
+      className={`auth-water-viewport ${className}`}
       style={{
         position: 'relative',
         minHeight: '100vh',
         width: '100%',
         overflowX: 'hidden',
-        background: 'linear-gradient(160deg, #030916 0%, #07192f 52%, #041021 100%)',
       }}
     >
       <canvas

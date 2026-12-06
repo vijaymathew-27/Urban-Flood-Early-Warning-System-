@@ -92,8 +92,6 @@ export default function UserProfileView({ mode = 'user', onNavigateSms }) {
     setFeedback({ type: 'success', text: 'Password updated successfully.' });
   };
 
-  const effectiveRole = mode === 'admin' || userRole === 'admin' ? 'ADMIN' : 'USER';
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '1080px', margin: '0 auto' }}>
       {/* Header Banner */}
@@ -115,20 +113,20 @@ export default function UserProfileView({ mode = 'user', onNavigateSms }) {
               width: '48px',
               height: '48px',
               borderRadius: '12px',
-              background: effectiveRole === 'ADMIN' ? 'rgba(245, 158, 11, 0.16)' : 'var(--accent-soft)',
-              border: `1px solid ${effectiveRole === 'ADMIN' ? 'rgba(245, 158, 11, 0.5)' : 'var(--accent-primary)'}`,
-              color: effectiveRole === 'ADMIN' ? '#fbbf24' : 'var(--accent-text)',
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--accent-primary)',
+              color: 'var(--accent-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            {effectiveRole === 'ADMIN' ? <Shield size={22} /> : <User size={22} />}
+            <User size={22} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <h1 style={{ fontSize: '1.15rem', fontWeight: '900', color: 'var(--text-primary)' }}>
-                {effectiveRole === 'ADMIN' ? 'ADMINISTRATOR PROFILE' : 'MY ACCOUNT PROFILE'}
+                MY ACCOUNT PROFILE
               </h1>
               <span
                 style={{
@@ -136,12 +134,12 @@ export default function UserProfileView({ mode = 'user', onNavigateSms }) {
                   fontWeight: '900',
                   padding: '2px 8px',
                   borderRadius: '6px',
-                  background: effectiveRole === 'ADMIN' ? 'rgba(245, 158, 11, 0.18)' : 'var(--accent-soft)',
-                  border: `1px solid ${effectiveRole === 'ADMIN' ? 'rgba(245, 158, 11, 0.5)' : 'var(--accent-primary)'}`,
-                  color: effectiveRole === 'ADMIN' ? '#fbbf24' : 'var(--accent-text)',
+                  background: 'var(--accent-soft)',
+                  border: '1px solid var(--accent-primary)',
+                  color: 'var(--accent-text)',
                 }}
               >
-                {effectiveRole}
+                VERIFIED ACCOUNT
               </span>
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
@@ -224,8 +222,10 @@ export default function UserProfileView({ mode = 'user', onNavigateSms }) {
               <strong style={{ color: 'var(--text-primary)' }}>{userProfile?.email || firebaseUser?.email}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Assigned Role</span>
-              <strong style={{ color: effectiveRole === 'ADMIN' ? '#fbbf24' : 'var(--accent-text)' }}>{effectiveRole}</strong>
+              <span style={{ color: 'var(--text-muted)' }}>Platform Role</span>
+              <strong style={{ color: userProfile?.role === 'admin' ? '#fbbf24' : 'var(--accent-text)' }}>
+                {userProfile?.role === 'admin' ? 'ADMINISTRATOR (FULL CONTROL)' : 'PUBLIC USER'}
+              </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--text-muted)' }}>Account Status</span>

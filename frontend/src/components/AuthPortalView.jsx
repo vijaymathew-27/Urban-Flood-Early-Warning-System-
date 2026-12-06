@@ -4,8 +4,6 @@ import {
   Mail,
   Lock,
   User,
-  Users,
-  Shield,
   Eye,
   EyeOff,
   ArrowRight,
@@ -19,7 +17,6 @@ import {
   KeyRound,
   Radar,
   Droplets,
-  LockKeyhole,
 } from 'lucide-react';
 import InteractiveWaterBackground from './InteractiveWaterBackground';
 import { useAuth } from '../context/AuthContext';
@@ -68,7 +65,6 @@ export default function AuthPortalView() {
     authStatus,
     authError,
     clearAuthError,
-    bootstrapStatus,
     loginEmail,
     registerEmail,
     loginGoogle,
@@ -78,15 +74,13 @@ export default function AuthPortalView() {
     logout,
   } = useAuth();
 
-  // 'role-select' | 'admin-login' | 'admin-bootstrap' | 'user-login' | 'user-register' | 'forgot' | 'verify'
-  const [mode, setMode] = useState('role-select');
-  const [returnRoleMode, setReturnRoleMode] = useState('user-login');
+  // 'login' | 'register' | 'forgot' | 'verify'
+  const [mode, setMode] = useState(authStatus === 'unverified' ? 'verify' : 'login');
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [bootstrapSecret, setBootstrapSecret] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
 
@@ -99,6 +93,11 @@ export default function AuthPortalView() {
   useEffect(() => {
     if (authStatus === 'unverified') {
       setMode('verify');
+      setSubmitting(false);
+      setGoogleSubmitting(false);
+    } else if (authStatus === 'authenticated') {
+      setSubmitting(false);
+      setGoogleSubmitting(false);
     }
   }, [authStatus]);
 
@@ -120,21 +119,18 @@ export default function AuthPortalView() {
     }
   };
 
-  const switchMode = (nextMode, nextReturnMode = null) => {
+  const switchMode = (nextMode) => {
     setErrorMsg('');
     setSuccessMsg('');
     clearAuthError?.();
     setPassword('');
     setConfirmPassword('');
-    if (nextReturnMode) {
-      setReturnRoleMode(nextReturnMode);
-    }
     setMode(nextMode);
   };
 
   const validateEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
 
-  const handleLoginSubmit = async (e, portal = 'user') => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
@@ -150,7 +146,7 @@ export default function AuthPortalView() {
     }
 
     setSubmitting(true);
-    const res = await loginEmail(email, password, rememberMe, portal);
+    const res = await loginEmail(email, password, rememberMe);
     setSubmitting(false);
 
     if (!res.ok) {
@@ -159,11 +155,11 @@ export default function AuthPortalView() {
     }
     if (!res.emailVerified) {
       setMode('verify');
-      setSuccessMsg('Please verify your email address before entering the platform.');
+      setSuccessMsg('Please verify your email address before entering the dashboard.');
     }
   };
 
-  const handleUserRegisterSubmit = async (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
@@ -187,8 +183,7 @@ export default function AuthPortalView() {
     }
 
     setSubmitting(true);
-    // Public registration strictly assigns the 'user' role (never admin)
-    const res = await registerEmail(fullName, email, password, { isBootstrapAdmin: false });
+    const res = await registerEmail(fullName, email, password);
     setSubmitting(false);
 
     if (!res.ok) {
@@ -200,78 +195,18 @@ export default function AuthPortalView() {
       setResendCooldown(45);
       setMode('verify');
       setSuccessMsg(
-        `Verification link sent to ${email.trim()}. Check your inbox (or spam folder) and verify your email to continue.`
+        `Verification link sent to ${email.trim()}. Open the link in your inbox (or spam folder) and click Continue.`
       );
     }
   };
 
-  const handleBootstrapAdminSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setSuccessMsg('');
-    clearAuthError?.();
-
-    if (!bootstrapStatus.bootstrapRequired) {
-      setErrorMsg('Initial administrator setup is permanently locked.');
-      return;
-    }
-    if (fullName.trim().length < 2) {
-      setErrorMsg('Please enter administrator full name (at least 2 characters).');
-      return;
-    }
-    if (!validateEmail(email)) {
-      setErrorMsg('Please enter a valid administrator email address.');
-      return;
-    }
-    if (password.length < 8 || !/\d/.test(password) || !/[A-Za-z]/.test(password)) {
-      setErrorMsg('Password must be at least 8 characters and include both letters and numbers.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setErrorMsg('Passwords do not match.');
-      return;
-    }
-    if (bootstrapStatus.secretRequired && !bootstrapSecret.trim()) {
-      setErrorMsg('Server Bootstrap Secret is required to initialize the first administrator.');
-      return;
-    }
-
-    setSubmitting(true);
-    const res = await registerEmail(fullName, email, password, {
-      isBootstrapAdmin: true,
-      bootstrapSecret: bootstrapSecret.trim(),
-    });
-    setSubmitting(false);
-
-    if (!res.ok) {
-      setErrorMsg(res.error);
-      return;
-    }
-
-    if (!res.emailVerified) {
-      setResendCooldown(45);
-      setMode('verify');
-      setSuccessMsg(
-        `Verification email sent to ${email.trim()}. Verify your email and click Continue to finalize your Administrator account.`
-      );
-    }
-  };
-
-  const handleGoogleSignIn = async (e, portal = 'user') => {
+  const handleGoogleSignIn = async (e) => {
     triggerWaterRipple(e, 1.4);
     setErrorMsg('');
     setSuccessMsg('');
     clearAuthError?.();
-    if (portal === 'admin-bootstrap' && bootstrapStatus.secretRequired && !bootstrapSecret.trim()) {
-      setErrorMsg('Enter the Server Bootstrap Secret before claiming initial Admin access.');
-      return;
-    }
     setGoogleSubmitting(true);
-    const res = await loginGoogle(
-      rememberMe,
-      portal,
-      portal === 'admin-bootstrap' ? bootstrapSecret.trim() : ''
-    );
+    const res = await loginGoogle(rememberMe);
     setGoogleSubmitting(false);
 
     if (!res.ok) {
@@ -336,7 +271,7 @@ export default function AuthPortalView() {
   const handleLogoutUnverified = async (e) => {
     triggerWaterRipple(e, 1.0);
     await logout();
-    switchMode('role-select');
+    switchMode('login');
   };
 
   const pwdStrength = evaluatePasswordStrength(password);
@@ -363,9 +298,9 @@ export default function AuthPortalView() {
             </h1>
 
             <p className="auth-hero-copy">
-              Role-isolated Urban Flood Early Warning platform combining hydrological telemetry,
-              Google Maps live risk intelligence, 3D city digital twin modeling, and human-approved
-              TextBee emergency SMS dispatch.
+              Unified Urban Flood Early Warning and Management System combining real-time
+              hydrological telemetry, Google Maps live risk analysis, 3D city digital twin
+              simulation, and instant SMS alert controls.
             </p>
 
             <div className="auth-telemetry-line">
@@ -374,11 +309,11 @@ export default function AuthPortalView() {
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <Droplets size={14} aria-hidden="true" /> Hydrological Twin
+                <Droplets size={14} aria-hidden="true" /> 3D Hydrological Twin
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <ShieldCheck size={14} aria-hidden="true" /> RBAC Access Control
+                <ShieldCheck size={14} aria-hidden="true" /> Verified Firebase Auth
               </span>
             </div>
 
@@ -388,79 +323,38 @@ export default function AuthPortalView() {
           </section>
 
           {/* Frosted Glassmorphism Auth Card */}
-          <section className="auth-card-column" aria-label="Authentication Portal">
+          <section className="auth-card-column" aria-label="Sign In">
             <div className="auth-glass-card">
-              {/* Back button on sub-screens */}
-              {mode !== 'role-select' && mode !== 'verify' && (
+              {mode !== 'login' && mode !== 'verify' && (
                 <button
                   type="button"
                   onClick={(e) => {
                     triggerWaterRipple(e, 0.9);
-                    if (mode === 'forgot') {
-                      switchMode(returnRoleMode);
-                    } else if (mode === 'admin-bootstrap') {
-                      switchMode('admin-login');
-                    } else if (mode === 'user-register') {
-                      switchMode('user-login');
-                    } else {
-                      switchMode('role-select');
-                    }
+                    switchMode('login');
                   }}
                   className="auth-back-btn"
                 >
                   <ArrowLeft size={14} />
-                  <span>
-                    {mode === 'admin-bootstrap'
-                      ? 'Back to Admin Login'
-                      : mode === 'user-register'
-                      ? 'Back to User Login'
-                      : mode === 'forgot'
-                      ? 'Back to Sign In'
-                      : 'Back to Role Selection'}
-                  </span>
+                  <span>Back to Sign In</span>
                 </button>
               )}
 
-              {/* Mode Pill */}
-              {(mode === 'admin-login' || mode === 'admin-bootstrap') && (
-                <div className="auth-portal-pill admin">
-                  <Shield size={12} />
-                  <span>Administrator Access</span>
-                </div>
-              )}
-              {(mode === 'user-login' || mode === 'user-register') && (
-                <div className="auth-portal-pill user">
-                  <Users size={12} />
-                  <span>Public User Access</span>
-                </div>
-              )}
-
-              {/* Card Header */}
               <div className="auth-card-header">
                 <h2 className="auth-card-title">
-                  {mode === 'role-select' && 'Select Access Portal'}
-                  {mode === 'admin-login' && 'Administrator Sign In'}
-                  {mode === 'admin-bootstrap' && 'Initial Admin Setup'}
-                  {mode === 'user-login' && 'Public User Sign In'}
-                  {mode === 'user-register' && 'Create Public Account'}
+                  {mode === 'login' && 'Welcome Back'}
+                  {mode === 'register' && 'Create New Account'}
                   {mode === 'forgot' && 'Reset Password'}
                   {mode === 'verify' && 'Verify Your Email'}
                 </h2>
                 <p className="auth-card-subtitle">
-                  {mode === 'role-select' &&
-                    'Choose your authorized portal to continue into the Urban Flood Early Warning System.'}
-                  {mode === 'admin-login' &&
-                    'Manage flood intelligence, monitoring, emergency alerts and platform operations.'}
-                  {mode === 'admin-bootstrap' &&
-                    'One-time setup to establish the founding administrator account. Permanently locks once completed.'}
-                  {mode === 'user-login' &&
-                    'Monitor local flood risks, explore maps and stay informed.'}
-                  {mode === 'user-register' &&
-                    'Register a public user account to track flood alerts, submit reports, and receive SMS warnings.'}
+                  {mode === 'login' &&
+                    'Sign in with your email or Google account to access the Urban Flood dashboard.'}
+                  {mode === 'register' &&
+                    'Register a new account to access flood monitoring, maps, alerts, and analytics.'}
                   {mode === 'forgot' &&
                     'Enter your registered email address and we will send a secure reset link.'}
                   {mode === 'verify' &&
-                    'Confirm your email address once before entering your dashboard.'}
+                    'Confirm your email address once before entering the dashboard.'}
                 </p>
               </div>
 
@@ -478,395 +372,22 @@ export default function AuthPortalView() {
                 </div>
               )}
 
-              {/* 1. ROLE SELECTION SCREEN */}
-              {mode === 'role-select' && (
-                <div className="auth-role-stack">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      triggerWaterRipple(e, 1.35);
-                      switchMode('admin-login', 'admin-login');
-                    }}
-                    className="auth-role-card admin"
-                  >
-                    <div className="auth-role-card-icon admin">
-                      <Shield size={22} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="auth-role-badge-row">
-                        <span className="auth-role-kicker admin">ADMIN LOGIN</span>
-                        <ArrowRight size={15} style={{ color: '#fbbf24' }} />
-                      </div>
-                      <div className="auth-role-title">Administrator Access</div>
-                      <div className="auth-role-desc">
-                        Manage flood intelligence, monitoring, emergency alerts and platform operations.
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      triggerWaterRipple(e, 1.35);
-                      switchMode('user-login', 'user-login');
-                    }}
-                    className="auth-role-card user"
-                  >
-                    <div className="auth-role-card-icon user">
-                      <Users size={22} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="auth-role-badge-row">
-                        <span className="auth-role-kicker user">USER LOGIN</span>
-                        <ArrowRight size={15} style={{ color: '#67e8f9' }} />
-                      </div>
-                      <div className="auth-role-title">Public User Access</div>
-                      <div className="auth-role-desc">
-                        Monitor local flood risks, explore maps and stay informed.
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              )}
-
-              {/* 2. ADMIN LOGIN FORM */}
-              {mode === 'admin-login' && (
-                <form
-                  onSubmit={(e) => handleLoginSubmit(e, 'admin')}
-                  noValidate
-                  className="auth-form"
-                >
+              {/* 1. UNIFIED SIGN IN FORM */}
+              {mode === 'login' && (
+                <form onSubmit={handleLoginSubmit} noValidate className="auth-form">
                   <div className="auth-field">
-                    <label htmlFor="admin-login-email" className="auth-label">
-                      Administrator Email
-                    </label>
-                    <div className="auth-input-wrap">
-                      <Mail size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-login-email"
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@cityflood.org"
-                        className="auth-input"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="auth-field">
-                    <div className="auth-label-row">
-                      <label htmlFor="admin-login-password" className="auth-label">
-                        Password
-                      </label>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          triggerWaterRipple(e, 0.9);
-                          switchMode('forgot', 'admin-login');
-                        }}
-                        className="auth-inline-link"
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                    <div className="auth-input-wrap">
-                      <Lock size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-login-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter administrator password"
-                        className="auth-input auth-input-with-toggle"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="auth-eye-btn"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <label className="auth-remember-row">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="auth-checkbox"
-                    />
-                    <span>Keep administrator session active</span>
-                  </label>
-
-                  <button
-                    type="submit"
-                    disabled={submitting || googleSubmitting}
-                    onClick={(e) => triggerWaterRipple(e, 1.35)}
-                    className="auth-primary-btn"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        Verifying Admin Access...
-                      </>
-                    ) : (
-                      <>
-                        Sign In to Admin Panel
-                        <ArrowRight size={16} />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="auth-divider">
-                    <span>or continue with</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={submitting || googleSubmitting}
-                    onClick={(e) => handleGoogleSignIn(e, 'admin')}
-                    className="auth-google-btn"
-                  >
-                    {googleSubmitting ? (
-                      <Loader2 size={16} className="animate-spin" />
-                    ) : (
-                      <GoogleMarkIcon />
-                    )}
-                    <span>
-                      {googleSubmitting ? 'Connecting Google...' : 'Continue with Google (Admin)'}
-                    </span>
-                  </button>
-
-                  {bootstrapStatus.loaded && bootstrapStatus.bootstrapRequired ? (
-                    <div className="auth-bootstrap-callout">
-                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fde68a' }}>
-                        Initial Setup Required: No administrator account exists yet.
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          triggerWaterRipple(e, 1.1);
-                          switchMode('admin-bootstrap', 'admin-login');
-                        }}
-                        className="auth-google-btn"
-                        style={{
-                          padding: '8px 12px',
-                          fontSize: '0.78rem',
-                          borderColor: 'rgba(245, 158, 11, 0.5)',
-                        }}
-                      >
-                        <LockKeyhole size={14} style={{ color: '#fbbf24' }} />
-                        <span>Set Up First Administrator Account</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        fontSize: '0.72rem',
-                        color: '#94a3b8',
-                        textAlign: 'center',
-                        paddingTop: '2px',
-                      }}
-                    >
-                      Administrator accounts are provisioned strictly by existing system admins.
-                    </div>
-                  )}
-                </form>
-              )}
-
-              {/* 3. ONE-TIME INITIAL ADMIN SETUP (hidden/disabled permanently once any admin exists) */}
-              {mode === 'admin-bootstrap' && bootstrapStatus.bootstrapRequired && (
-                <form onSubmit={handleBootstrapAdminSubmit} noValidate className="auth-form">
-                  <div className="auth-field">
-                    <label htmlFor="admin-boot-name" className="auth-label">
-                      Administrator Full Name
-                    </label>
-                    <div className="auth-input-wrap">
-                      <User size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-boot-name"
-                        type="text"
-                        autoComplete="name"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g., Chief Hydrologist"
-                        className="auth-input"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="auth-field">
-                    <label htmlFor="admin-boot-email" className="auth-label">
-                      Administrator Email
-                    </label>
-                    <div className="auth-input-wrap">
-                      <Mail size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-boot-email"
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@cityflood.org"
-                        className="auth-input"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="auth-field">
-                    <label htmlFor="admin-boot-password" className="auth-label">
-                      Password
-                    </label>
-                    <div className="auth-input-wrap">
-                      <Lock size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-boot-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimum 8 characters with letters & numbers"
-                        className="auth-input auth-input-with-toggle"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="auth-eye-btn"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    {password && (
-                      <div className="auth-strength-row">
-                        <div className="auth-strength-track">
-                          <div
-                            className="auth-strength-fill"
-                            style={{
-                              width: `${(pwdStrength.score / 4) * 100}%`,
-                              background: pwdStrength.color,
-                            }}
-                          />
-                        </div>
-                        <span style={{ color: pwdStrength.color, fontSize: '0.72rem', fontWeight: 700 }}>
-                          {pwdStrength.label}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="auth-field">
-                    <label htmlFor="admin-boot-confirm" className="auth-label">
-                      Confirm Password
-                    </label>
-                    <div className="auth-input-wrap">
-                      <Lock size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-boot-confirm"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Re-enter password"
-                        className="auth-input"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="auth-field">
-                    <label htmlFor="admin-boot-secret" className="auth-label">
-                      {bootstrapStatus.secretRequired
-                        ? 'Server Bootstrap Secret (Required)'
-                        : 'Server Bootstrap Secret (Optional if configured)'}
-                    </label>
-                    <div className="auth-input-wrap">
-                      <KeyRound size={16} className="auth-input-icon" aria-hidden="true" />
-                      <input
-                        id="admin-boot-secret"
-                        type="password"
-                        autoComplete="off"
-                        value={bootstrapSecret}
-                        onChange={(e) => setBootstrapSecret(e.target.value)}
-                        placeholder="Enter ADMIN_BOOTSTRAP_SECRET"
-                        className="auth-input"
-                        required={bootstrapStatus.secretRequired}
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting || googleSubmitting}
-                    onClick={(e) => triggerWaterRipple(e, 1.35)}
-                    className="auth-primary-btn"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        Initializing Admin...
-                      </>
-                    ) : (
-                      <>
-                        Initialize First Admin Account
-                        <ArrowRight size={16} />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="auth-divider">
-                    <span>or initialize with</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={submitting || googleSubmitting}
-                    onClick={(e) => handleGoogleSignIn(e, 'admin-bootstrap')}
-                    className="auth-google-btn"
-                  >
-                    {googleSubmitting ? (
-                      <Loader2 size={16} className="animate-spin" />
-                    ) : (
-                      <GoogleMarkIcon />
-                    )}
-                    <span>
-                      {googleSubmitting
-                        ? 'Connecting Google...'
-                        : 'Initialize Admin with Google'}
-                    </span>
-                  </button>
-                </form>
-              )}
-
-              {/* 4. USER LOGIN FORM */}
-              {mode === 'user-login' && (
-                <form
-                  onSubmit={(e) => handleLoginSubmit(e, 'user')}
-                  noValidate
-                  className="auth-form"
-                >
-                  <div className="auth-field">
-                    <label htmlFor="user-login-email" className="auth-label">
+                    <label htmlFor="auth-login-email" className="auth-label">
                       Email Address
                     </label>
                     <div className="auth-input-wrap">
                       <Mail size={16} className="auth-input-icon" aria-hidden="true" />
                       <input
-                        id="user-login-email"
+                        id="auth-login-email"
                         type="email"
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="citizen@example.com"
+                        placeholder="name@example.com"
                         className="auth-input"
                         required
                       />
@@ -875,24 +396,24 @@ export default function AuthPortalView() {
 
                   <div className="auth-field">
                     <div className="auth-label-row">
-                      <label htmlFor="user-login-password" className="auth-label">
+                      <label htmlFor="auth-login-password" className="auth-label">
                         Password
                       </label>
                       <button
                         type="button"
                         onClick={(e) => {
                           triggerWaterRipple(e, 0.9);
-                          switchMode('forgot', 'user-login');
+                          switchMode('forgot');
                         }}
                         className="auth-inline-link"
                       >
-                        Forgot password?
+                        Forgot Password?
                       </button>
                     </div>
                     <div className="auth-input-wrap">
                       <Lock size={16} className="auth-input-icon" aria-hidden="true" />
                       <input
-                        id="user-login-password"
+                        id="auth-login-password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
                         value={password}
@@ -919,7 +440,7 @@ export default function AuthPortalView() {
                       onChange={(e) => setRememberMe(e.target.checked)}
                       className="auth-checkbox"
                     />
-                    <span>Keep me signed in on this device</span>
+                    <span>Remember Me</span>
                   </label>
 
                   <button
@@ -935,20 +456,20 @@ export default function AuthPortalView() {
                       </>
                     ) : (
                       <>
-                        Sign In to User Panel
+                        Sign In
                         <ArrowRight size={16} />
                       </>
                     )}
                   </button>
 
                   <div className="auth-divider">
-                    <span>or continue with</span>
+                    <span>or</span>
                   </div>
 
                   <button
                     type="button"
                     disabled={submitting || googleSubmitting}
-                    onClick={(e) => handleGoogleSignIn(e, 'user')}
+                    onClick={handleGoogleSignIn}
                     className="auth-google-btn"
                   >
                     {googleSubmitting ? (
@@ -960,24 +481,24 @@ export default function AuthPortalView() {
                   </button>
 
                   <div className="auth-footer-switch">
-                    <span>New to Urban Flood Alerts?</span>
+                    <span>Don&apos;t have an account?</span>
                     <button
                       type="button"
                       onClick={(e) => {
                         triggerWaterRipple(e, 0.9);
-                        switchMode('user-register', 'user-login');
+                        switchMode('register');
                       }}
                       className="auth-inline-link strong"
                     >
-                      Create Public Account
+                      Create New Account
                     </button>
                   </div>
                 </form>
               )}
 
-              {/* 5. USER REGISTRATION FORM (STRICTLY PUBLIC USER ROLE ONLY) */}
-              {mode === 'user-register' && (
-                <form onSubmit={handleUserRegisterSubmit} noValidate className="auth-form">
+              {/* 2. UNIFIED REGISTRATION FORM */}
+              {mode === 'register' && (
+                <form onSubmit={handleRegisterSubmit} noValidate className="auth-form">
                   <div className="auth-field">
                     <label htmlFor="auth-reg-name" className="auth-label">
                       Full Name
@@ -1087,24 +608,24 @@ export default function AuthPortalView() {
                     {submitting ? (
                       <>
                         <Loader2 size={16} className="animate-spin" />
-                        Creating Public Account...
+                        Creating Account...
                       </>
                     ) : (
                       <>
-                        Create Public User Account
+                        Create Account
                         <ArrowRight size={16} />
                       </>
                     )}
                   </button>
 
                   <div className="auth-divider">
-                    <span>or continue with</span>
+                    <span>or</span>
                   </div>
 
                   <button
                     type="button"
                     disabled={submitting || googleSubmitting}
-                    onClick={(e) => handleGoogleSignIn(e, 'user')}
+                    onClick={handleGoogleSignIn}
                     className="auth-google-btn"
                   >
                     {googleSubmitting ? (
@@ -1116,22 +637,22 @@ export default function AuthPortalView() {
                   </button>
 
                   <div className="auth-footer-switch">
-                    <span>Already registered?</span>
+                    <span>Already have an account?</span>
                     <button
                       type="button"
                       onClick={(e) => {
                         triggerWaterRipple(e, 0.9);
-                        switchMode('user-login');
+                        switchMode('login');
                       }}
                       className="auth-inline-link strong"
                     >
-                      Back to User Sign In
+                      Sign In
                     </button>
                   </div>
                 </form>
               )}
 
-              {/* 6. FORGOT PASSWORD FORM */}
+              {/* 3. FORGOT PASSWORD FORM */}
               {mode === 'forgot' && (
                 <form onSubmit={handleForgotSubmit} noValidate className="auth-form">
                   <div className="auth-field">
@@ -1174,7 +695,7 @@ export default function AuthPortalView() {
                 </form>
               )}
 
-              {/* 7. EMAIL VERIFICATION PENDING SCREEN */}
+              {/* 4. EMAIL VERIFICATION SCREEN */}
               {mode === 'verify' && (
                 <div className="auth-form">
                   <div className="auth-verify-box">

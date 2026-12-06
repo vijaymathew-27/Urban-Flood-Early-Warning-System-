@@ -43,20 +43,23 @@ function compressImageToDataUrl(file) {
   });
 }
 
-export default function CommunityReportsView({
-  mode = 'user', // 'admin' | 'user'
-  section = 'report-flooding', // 'report-flooding' | 'my-reports' | 'moderate'
-}) {
-  const { isAdmin: roleIsAdmin, userProfile } = useAuth();
-  const effectiveAdmin = mode === 'admin' && roleIsAdmin;
-
-  const [userFeedScope, setUserFeedScope] = useState(
-    section === 'my-reports' ? 'mine' : 'mine'
+export default function CommunityReportsView({ mode = 'admin' }) {
+  const { userProfile, isFirebaseAuthenticated } = useAuth();
+  const canModerate = Boolean(
+    userProfile?.role === 'admin' && isFirebaseAuthenticated && mode === 'admin'
   );
+
+  const [userFeedScope, setUserFeedScope] = useState(() =>
+    mode === 'my-reports' ? 'mine' : canModerate ? 'all' : 'public'
+  ); // 'all' | 'mine' | 'public'
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [adminNotesMap, setAdminNotesMap] = useState({});
+
+  useEffect(() => {
+    setUserFeedScope(mode === 'my-reports' ? 'mine' : canModerate ? 'all' : 'public');
+  }, [mode, canModerate]);
 
   // Report Form State
   const [title, setTitle] = useState('');
@@ -85,15 +88,14 @@ export default function CommunityReportsView({
   const fetchReports = useCallback(async () => {
     try {
       setLoading(true);
-      const scope = effectiveAdmin ? 'all' : userFeedScope;
-      const data = await api.getCommunityReportsScoped(scope, statusFilter);
+      const data = await api.getCommunityReportsScoped(userFeedScope, statusFilter);
       setReports(data || []);
     } catch (err) {
       console.error('Failed to load reports:', err);
     } finally {
       setLoading(false);
     }
-  }, [effectiveAdmin, userFeedScope, statusFilter]);
+  }, [userFeedScope, statusFilter]);
 
   useEffect(() => {
     fetchReports();
@@ -182,13 +184,13 @@ export default function CommunityReportsView({
   };
 
   const handleModerate = async (reportId, newStatus) => {
-    if (!effectiveAdmin) return;
+    if (!canModerate) return;
     try {
       setFeedback(null);
       const customNote = (adminNotesMap[reportId] || '').trim();
       await api.moderateCommunityReport(reportId, {
         status: newStatus,
-        moderator_notes: customNote || `Reviewed by Administrator: ${newStatus}`,
+        moderator_notes: customNote || `Reviewed: ${newStatus}`,
       });
       setFeedback({ type: 'success', text: `Report updated to ${newStatus}.` });
       fetchReports();
@@ -210,8 +212,7 @@ export default function CommunityReportsView({
     }
   };
 
-  const showSubmitForm = !effectiveAdmin && section === 'report-flooding';
-  const showMyReportsOnly = !effectiveAdmin && section === 'my-reports';
+  const showSubmitForm = canModerate || mode === 'submit';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -230,19 +231,19 @@ export default function CommunityReportsView({
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-text)', fontWeight: '800', fontSize: '1.18rem' }}>
-            {effectiveAdmin ? <ShieldCheck size={22} /> : showMyReportsOnly ? <FileText size={22} /> : <Users size={22} />}
-            {effectiveAdmin
-              ? 'PUBLIC FLOOD REPORTS MODERATION'
-              : showMyReportsOnly
-              ? 'MY SUBMITTED FLOOD REPORTS'
-              : 'REPORT LOCAL FLOODING'}
+            <Users size={22} />
+            {canModerate
+              ? 'PUBLIC REPORTS & MODERATION QUEUE'
+              : mode === 'my-reports'
+              ? 'MY FLOOD REPORTS & VERIFIED FEED'
+              : 'REPORT URBAN FLOODING'}
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            {effectiveAdmin
-              ? 'Verify, flag under review, or reject citizen flood observations and attach official remarks.'
-              : showMyReportsOnly
-              ? 'Track verification status and administrator remarks on flood incidents you submitted.'
-              : 'Submit flood conditions, water depth, GPS coordinates, and optional photos for rapid response.'}
+            {canModerate
+              ? 'Review citizen flood submissions, inspect photos & GPS coordinates, and verify or reject public hazard reports.'
+              : mode === 'my-reports'
+              ? 'Track verification status of your submitted flood observations alongside citywide verified citizen alerts.'
+              : 'Submit live flood observations with GPS coordinates and evidence photos for city authority verification.'}
           </div>
         </div>
       </div>
@@ -446,45 +447,47 @@ export default function CommunityReportsView({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                {effectiveAdmin
-                  ? `Moderation Queue (${loading ? '...' : reports.length})`
+                {userFeedScope === 'all'
+                  ? `All Flood Reports (${loading ? '...' : reports.length})`
                   : userFeedScope === 'mine'
                   ? `My Reports (${loading ? '...' : reports.length})`
                   : `Verified Public Observations (${loading ? '...' : reports.length})`}
               </div>
 
-              {!effectiveAdmin && (
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {[
-                    { id: 'mine', label: 'My Reports' },
-                    { id: 'public', label: 'Verified Feed' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setUserFeedScope(tab.id)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: '7px',
-                        fontSize: '0.72rem',
-                        fontWeight: '800',
-                        background: userFeedScope === tab.id ? 'var(--accent-soft)' : 'var(--glass-bg-subtle)',
-                        border: `1px solid ${userFeedScope === tab.id ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                        color: userFeedScope === tab.id ? 'var(--accent-text)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {(canModerate
+                  ? [
+                      { id: 'all', label: 'All Reports' },
+                      { id: 'mine', label: 'My Reports' },
+                      { id: 'public', label: 'Verified Feed' },
+                    ]
+                  : [
+                      { id: 'mine', label: 'My Reports' },
+                      { id: 'public', label: 'Verified Feed' },
+                    ]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setUserFeedScope(tab.id)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '7px',
+                      fontSize: '0.72rem',
+                      fontWeight: '800',
+                      background: userFeedScope === tab.id ? 'var(--accent-soft)' : 'var(--glass-bg-subtle)',
+                      border: `1px solid ${userFeedScope === tab.id ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                      color: userFeedScope === tab.id ? 'var(--accent-text)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {(effectiveAdmin
-                ? ['', 'PENDING', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED']
-                : ['', 'PENDING', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED']
-              ).map((st) => (
+              {['', 'PENDING', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -573,14 +576,13 @@ export default function CommunityReportsView({
                       </div>
                     )}
 
-                    {/* STRICTLY ADMIN-ONLY MODERATION ACTIONS */}
-                    {effectiveAdmin && (
+                    {canModerate && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', marginTop: '4px' }}>
                         <input
                           type="text"
                           value={adminNotesMap[r.id] ?? ''}
                           onChange={(e) => setAdminNotesMap((p) => ({ ...p, [r.id]: e.target.value }))}
-                          placeholder="Optional administrator remarks / verification notes..."
+                          placeholder="Optional verification notes / remarks..."
                           className="glass-input"
                           style={{ padding: '6px 10px', fontSize: '0.75rem' }}
                         />

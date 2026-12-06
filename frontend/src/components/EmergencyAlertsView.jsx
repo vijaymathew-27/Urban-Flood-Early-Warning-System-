@@ -128,8 +128,10 @@ export default function EmergencyAlertsView({
     isFirebaseAuthenticated,
   } = useAuth();
 
-  const effectiveAdmin = mode === 'admin' && roleIsAdmin;
-  const hasDispatchAccess = effectiveAdmin || Boolean(activeAuthToken || (isFirebaseAuthenticated && subscriber));
+  const effectiveAdmin = Boolean(roleIsAdmin && mode === 'admin');
+  const isAdvisoriesView = !effectiveAdmin && viewKind === 'advisories';
+  const isUserNotificationsView = !effectiveAdmin && viewKind !== 'advisories';
+  const hasDispatchAccess = effectiveAdmin;
   const hasAnySession = Boolean(activeAuthToken || isFirebaseAuthenticated);
 
   const [historyFilter, setHistoryFilter] = useState('all');
@@ -358,7 +360,7 @@ export default function EmergencyAlertsView({
       setBroadcastMessage('');
       setFeedback({
         type: 'success',
-        text: `Emergency broadcast processed: ${res.submittedCount} recipient(s) submitted via TextBee${res.failedCount ? `, ${res.failedCount} failed` : ''}.`,
+        text: `Emergency broadcast processed: ${res.submittedCount ?? res.dispatchedCount ?? 0} recipient(s) submitted via TextBee${res.failedCount ? `, ${res.failedCount} failed` : ''}.`,
       });
       await onReloadEmergencyAlerts?.();
       await loadSubscribersForAdmin();
@@ -371,12 +373,13 @@ export default function EmergencyAlertsView({
   };
 
   // =========================================================================
-  // PUBLIC USER VIEW (Strictly Read-Only Advisories & Own Notification History)
+  // PUBLIC USER VIEW A: OFFICIAL PUBLIC ADVISORIES (READ-ONLY)
   // =========================================================================
-  if (!effectiveAdmin) {
-    const elevatedStations = locations.filter(
-      (l) => l.current_risk_level === 'CRITICAL' || l.current_risk_level === 'HIGH'
+  if (isAdvisoriesView) {
+    const elevatedZones = (locations || []).filter(
+      (loc) => loc.current_risk_level === 'CRITICAL' || loc.current_risk_level === 'HIGH'
     );
+    const publishedAlerts = allHistory.filter((a) => a.approvalStatus === 'approved');
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -384,23 +387,21 @@ export default function EmergencyAlertsView({
           className="glass-panel"
           style={{
             padding: '22px 24px',
-            borderColor: 'var(--glass-accent-border)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: '14px',
+            borderColor: elevatedZones.length > 0 ? 'rgba(245, 158, 11, 0.45)' : 'var(--glass-border)',
           }}
         >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.18rem', fontWeight: '900', color: 'var(--text-primary)' }}>
-              {viewKind === 'advisories' ? <Megaphone size={22} style={{ color: 'var(--risk-moderate)' }} /> : <ShieldAlert size={22} style={{ color: 'var(--accent-text)' }} />}
-              <span>{viewKind === 'advisories' ? 'PUBLIC FLOOD ADVISORIES' : 'MY EMERGENCY NOTIFICATIONS'}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-text)', fontWeight: '900', fontSize: '1.18rem' }}>
+              <Megaphone size={22} style={{ color: 'var(--risk-moderate)' }} />
+              PUBLIC FLOOD ADVISORIES
             </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              {viewKind === 'advisories'
-                ? 'Official published city flood advisories and active sector risk warnings.'
-                : 'Approved public emergency alerts and your personal SMS notification log.'}
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              Official public safety bulletins, elevated flood zones, and verified emergency advisories issued by city authorities.
             </div>
           </div>
 
@@ -410,74 +411,186 @@ export default function EmergencyAlertsView({
             className="glass-btn-primary"
           >
             <Phone size={14} />
-            My SMS Preferences
+            My SMS Settings
           </button>
         </div>
 
-        {/* Official Advisories */}
+        {/* Elevated Flood Zones */}
         <section className="glass-panel" style={{ padding: '20px' }}>
           <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Megaphone size={18} style={{ color: 'var(--risk-moderate)' }} />
-            Active Public Advisories & Sector Warnings ({advisories.length + elevatedStations.length})
+            <AlertOctagon size={18} style={{ color: elevatedZones.length > 0 ? 'var(--risk-critical)' : 'var(--risk-low)' }} />
+            Active High &amp; Critical Flood Zones ({elevatedZones.length})
           </div>
-
-          {advisories.length === 0 && elevatedStations.length === 0 ? (
-            <div className="glass-card" style={{ padding: '22px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-              No severe flood advisories are currently active across monitored zones.
+          {elevatedZones.length === 0 ? (
+            <div className="glass-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              All monitored hydrological zones are currently within normal or moderate levels.
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px' }}>
-              {advisories.map((adv) => (
-                <div key={adv.id} className="glass-card" style={{ padding: '14px', borderLeft: '4px solid var(--risk-critical)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '12px' }}>
+              {elevatedZones.map((zone) => (
+                <div
+                  key={zone.id}
+                  className="glass-card"
+                  style={{
+                    padding: '14px',
+                    borderColor: zone.current_risk_level === 'CRITICAL' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(249, 115, 22, 0.4)',
+                  }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{adv.locationName}</strong>
-                    <span className={`badge-risk ${adv.riskLevel || 'CRITICAL'}`} style={{ fontSize: '0.68rem' }}>
-                      {adv.riskLevel} ({adv.riskScore}/100)
+                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{zone.name}</strong>
+                    <span className={`badge-risk ${zone.current_risk_level || 'HIGH'}`} style={{ fontSize: '0.67rem' }}>
+                      {zone.current_risk_level} ({Math.round(zone.current_risk_score || 0)}/100)
                     </span>
                   </div>
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '6px 0' }}>{adv.message}</p>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                    Issued: {formatDateTime(adv.issuedAt)}
+                  <div className="tabular-nums" style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '6px' }}>
+                    Rainfall: {zone.current_rainfall_rate_mm_h ?? 0} mm/h · Water Level: {zone.current_water_level_cm ?? 0} cm
                   </div>
-                </div>
-              ))}
-
-              {elevatedStations.map((st) => (
-                <div key={`st-${st.id}`} className="glass-card" style={{ padding: '14px', borderLeft: `4px solid ${st.current_risk_level === 'CRITICAL' ? 'var(--risk-critical)' : 'var(--risk-high)'}` }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{st.name}</strong>
-                    <span className={`badge-risk ${st.current_risk_level}`} style={{ fontSize: '0.68rem' }}>
-                      {st.current_risk_level} ({Math.round(st.current_risk_score || 0)}/100)
-                    </span>
-                  </div>
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '6px 0' }}>
-                    Water level at {st.current_water_level_cm?.toFixed?.(1) ?? st.current_water_level_cm} cm (danger mark {st.danger_water_level_cm} cm). Exercise caution in low-lying roads.
-                  </p>
                 </div>
               ))}
             </div>
           )}
         </section>
 
-        {/* Read-Only Published Notification Log */}
+        {/* Official Advisories */}
+        <section className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <ShieldAlert size={18} style={{ color: 'var(--risk-moderate)' }} />
+            Official Flood Safety Bulletins ({advisories.length})
+          </div>
+          {advisories.length === 0 ? (
+            <div className="glass-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              No active flood advisories at this time. Subscribe to SMS alerts in My SMS Settings for instant critical notifications.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '12px' }}>
+              {advisories.map((adv) => (
+                <div key={adv.id} className="glass-card" style={{ padding: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>{adv.locationName}</strong>
+                    <span className={`badge-risk ${adv.riskLevel || 'HIGH'}`} style={{ fontSize: '0.66rem' }}>
+                      {adv.riskLevel} ({adv.riskScore}/100)
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '8px 0' }}>{adv.message}</p>
+                  <div className="tabular-nums" style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>
+                    Issued: {formatDateTime(adv.issuedAt)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Published Emergency Bulletins */}
+        {publishedAlerts.length > 0 && (
+          <section className="glass-panel" style={{ padding: '20px' }}>
+            <div style={{ fontSize: '0.94rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px' }}>
+              Verified Emergency Broadcasts ({publishedAlerts.length})
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {publishedAlerts.slice(0, 12).map((item) => (
+                <div key={item.id} className="glass-card" style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: '800', color: 'var(--text-primary)' }}>{item.locationName}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{item.condition}</div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span className="badge-risk CRITICAL" style={{ fontSize: '0.66rem' }}>{item.riskLevel} ({item.riskScore}/100)</span>
+                    <div className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      {formatDateTime(item.approvedAt || item.detectedAt)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PUBLIC USER VIEW B: PERSONAL EMERGENCY NOTIFICATIONS (READ-ONLY)
+  // =========================================================================
+  if (isUserNotificationsView) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div
+          className="glass-panel"
+          style={{
+            padding: '22px 24px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '14px',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-text)', fontWeight: '900', fontSize: '1.18rem' }}>
+              <ShieldAlert size={22} />
+              EMERGENCY NOTIFICATIONS
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              Track approved city emergency flood alerts and SMS delivery status for your verified phone subscription.
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToSmsSettings?.()}
+            className="glass-btn-primary"
+          >
+            <Phone size={14} />
+            Manage My SMS Settings
+          </button>
+        </div>
+
+        {/* Subscription Status Banner */}
+        <div className="glass-panel" style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <div style={{ fontSize: '0.78rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+              Personal SMS Delivery Status
+            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              {subscriber?.verified
+                ? `Verified mobile ${subscriber.maskedPhone} • ${subscriber.enabled ? 'SMS Alerts Active' : 'SMS Alerts Paused'} • ${subscriber.subscriptions?.length || 0} zone subscription(s)`
+                : 'No verified mobile number linked yet. Verify your phone in My SMS Settings to receive critical flood SMS notifications.'}
+            </div>
+          </div>
+          <span
+            style={{
+              padding: '4px 10px',
+              borderRadius: '7px',
+              fontSize: '0.7rem',
+              fontWeight: '800',
+              background: subscriber?.verified && subscriber?.enabled ? 'var(--risk-low-bg)' : 'var(--risk-moderate-bg)',
+              border: `1px solid ${subscriber?.verified && subscriber?.enabled ? 'var(--risk-low)' : 'var(--risk-moderate)'}`,
+              color: subscriber?.verified && subscriber?.enabled ? 'var(--risk-low)' : 'var(--risk-moderate)',
+            }}
+          >
+            {subscriber?.verified ? (subscriber?.enabled ? 'SUBSCRIBED' : 'PAUSED') : 'NOT VERIFIED'}
+          </span>
+        </div>
+
+        {/* Notification Feed */}
         <section className="glass-panel" style={{ padding: '20px' }}>
           <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Clock size={18} style={{ color: 'var(--accent-text)' }} />
-            Emergency Alert Notifications History
+            Emergency Notification History ({allHistory.length})
           </div>
 
           {allHistory.length === 0 ? (
-            <div className="glass-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-              No published emergency alert notifications recorded for your account yet.
+            <div className="glass-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              No approved emergency notifications or personal SMS alerts recorded yet.
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="data-table" style={{ fontSize: '0.78rem' }}>
                 <thead>
                   <tr>
-                    <th>Location</th>
-                    <th>Risk</th>
-                    <th>Condition</th>
+                    <th>Location &amp; Condition</th>
+                    <th>Risk Score</th>
                     <th>Timestamp</th>
                     <th>Status</th>
                   </tr>
@@ -487,17 +600,21 @@ export default function EmergencyAlertsView({
                     const smsBadge = getSmsStatusBadge(item.smsStatus);
                     return (
                       <tr key={item.id}>
-                        <td style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{item.locationName}</td>
-                        <td className="tabular-nums" style={{ fontWeight: '800', color: 'var(--risk-critical)' }}>
-                          {item.riskScore}/100 ({item.riskLevel})
+                        <td>
+                          <div style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{item.locationName}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>{item.condition}</div>
                         </td>
-                        <td style={{ color: 'var(--text-secondary)' }}>{item.condition}</td>
-                        <td className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                          {formatDateTime(item.detectedAt)}
+                        <td className="tabular-nums">
+                          <span style={{ fontWeight: '800', color: 'var(--risk-critical)' }}>{item.riskScore}/100</span>
+                          <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>{item.riskLevel}</div>
+                        </td>
+                        <td className="tabular-nums" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                          {formatDateTime(item.approvedAt || item.detectedAt)}
                         </td>
                         <td>
                           <span
                             style={{
+                              display: 'inline-block',
                               padding: '3px 8px',
                               borderRadius: '6px',
                               fontSize: '0.68rem',
@@ -523,7 +640,7 @@ export default function EmergencyAlertsView({
   }
 
   // =========================================================================
-  // ADMIN PANEL VIEW (Full Approval Queue + Custom Broadcast + Confirm Modal)
+  // ADMIN VIEW: EMERGENCY ALERT APPROVALS, BROADCAST & DELIVERY LOGS
   // =========================================================================
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -1119,6 +1236,32 @@ export default function EmergencyAlertsView({
           </div>
         )}
       </section>
+
+      {/* Active Public Advisories */}
+      {advisories.length > 0 && (
+        <section className="glass-panel" style={{ padding: '20px' }}>
+          <div style={{ fontSize: '0.94rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Megaphone size={17} style={{ color: 'var(--risk-moderate)' }} />
+            Active Public Advisories ({advisories.length})
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+            {advisories.map((adv) => (
+              <div key={adv.id} className="glass-card" style={{ padding: '12px 14px', borderLeft: '4px solid var(--risk-critical)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>{adv.locationName}</strong>
+                  <span className={`badge-risk ${adv.riskLevel || 'CRITICAL'}`} style={{ fontSize: '0.66rem' }}>
+                    {adv.riskLevel} ({adv.riskScore}/100)
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', margin: '6px 0' }}>{adv.message}</p>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                  Issued: {formatDateTime(adv.issuedAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Subscriber SMS Preferences Review (Masked Phones Only) */}
       <section className="glass-panel" style={{ padding: '20px' }}>

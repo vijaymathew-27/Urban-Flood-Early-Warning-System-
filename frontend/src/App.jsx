@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import AdminSidebar, { ADMIN_VALID_TABS } from './components/AdminSidebar';
-import UserSidebar, { USER_VALID_TABS } from './components/UserSidebar';
+import Sidebar, {
+  ADMIN_VALID_TABS,
+  USER_VALID_TABS,
+  getDefaultTabForRole,
+} from './components/Sidebar';
 import Header from './components/Header';
 import StatCard from './components/StatCard';
 import RiskDistribution from './components/RiskDistribution';
@@ -19,6 +22,8 @@ import GlobalLocationIntelligenceBar from './components/GlobalLocationIntelligen
 import { api } from './services/api';
 import { useAuth } from './context/AuthContext';
 import AuthPortalView from './components/AuthPortalView';
+import InteractiveWaterBackground from './components/InteractiveWaterBackground';
+import FloodVanishLogoutOverlay from './components/FloodVanishLogoutOverlay';
 import {
   Shield,
   CloudRain,
@@ -39,9 +44,10 @@ import {
   RefreshCw,
   CloudLightning,
   Cpu,
+  Radio,
 } from 'lucide-react';
 
-// Lazy-loaded feature modules & role panels
+// Lazy-loaded feature modules
 const RiskMapPage = lazy(() => import('./components/RiskMapPage'));
 const HistoryPage = lazy(() => import('./components/HistoryPage'));
 const CityDigitalTwin3D = lazy(() => import('./components/CityDigitalTwin3D'));
@@ -55,27 +61,105 @@ const AdminCommandCentreView = lazy(() => import('./components/AdminCommandCentr
 const LiveLocationDashboardView = lazy(() => import('./components/LiveLocationDashboardView'));
 const EmergencyAlertsView = lazy(() => import('./components/EmergencyAlertsView'));
 const SmsAlertSettingsView = lazy(() => import('./components/SmsAlertSettingsView'));
-const SettingsView = lazy(() => import('./components/SettingsView'));
 const AdminOverviewView = lazy(() => import('./components/AdminOverviewView'));
 const AdminUserManagementView = lazy(() => import('./components/AdminUserManagementView'));
 const AdminSystemSettingsView = lazy(() => import('./components/AdminSystemSettingsView'));
 const UserDashboardView = lazy(() => import('./components/UserDashboardView'));
 const UserProfileView = lazy(() => import('./components/UserProfileView'));
+const SensorMonitoringView = lazy(() => import('./components/SensorMonitoringView'));
+const SettingsView = lazy(() => import('./components/SettingsView'));
 
-function readRawTabFromUrl() {
+const LEGACY_ADMIN_TAB_MAP = {
+  dashboard: 'admin-overview',
+  overview: 'admin-overview',
+  'live-map': 'risk-assessment',
+  'my-location': 'google-maps',
+  livelocation: 'google-maps',
+  twin: 'digital-twin',
+  whatif: 'what-if',
+  sms: 'sms-settings',
+  'sms-management': 'sms-settings',
+  'my-sms': 'sms-settings',
+  alerts: 'emergency-alerts',
+  'public-advisories': 'emergency-alerts',
+  community: 'public-reports',
+  'report-flooding': 'public-reports',
+  assistant: 'ai-assistant',
+  'ai-analytics': 'ai-assistant',
+  admin: 'user-management',
+  'system-settings': 'settings',
+  'admin-profile': 'my-profile',
+  satellite: 'flood-intelligence',
+  hotspots: 'flood-intelligence',
+  history: 'flood-intelligence',
+  command: 'flood-intelligence',
+  sensors: 'sensor-monitoring',
+  'sensor-data': 'sensor-monitoring',
+  emergency: '3d-simulation',
+};
+
+const LEGACY_USER_TAB_MAP = {
+  dashboard: 'user-dashboard',
+  overview: 'user-dashboard',
+  'live-monitoring': 'user-dashboard',
+  'risk-assessment': 'live-map',
+  map: 'live-map',
+  'google-maps': 'my-location',
+  livelocation: 'my-location',
+  alerts: 'public-advisories',
+  advisories: 'public-advisories',
+  notifications: 'emergency-notifications',
+  sms: 'my-sms',
+  'sms-settings': 'my-sms',
+  community: 'my-reports',
+  assistant: 'ai-safety',
+  'ai-assistant': 'ai-safety',
+  'user-settings': 'settings',
+};
+
+const VALID_INTELLIGENCE_SUBTABS = new Set(['satellite', 'hotspots', 'history', 'command']);
+
+function readRouteFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tab') || '';
+    return {
+      rawTab: params.get('tab') || '',
+      rawSubtab: params.get('subtab') || '',
+    };
   } catch {
-    return '';
+    return { rawTab: '', rawSubtab: '' };
   }
 }
 
-function getSafeTabForRole(tab, isAdmin) {
-  const validSet = isAdmin ? ADMIN_VALID_TABS : USER_VALID_TABS;
-  const fallback = isAdmin ? 'admin-overview' : 'user-dashboard';
-  if (tab && validSet.has(tab)) return tab;
-  return fallback;
+function normalizeTabForRole(rawTab, isAdmin = false, rawSubtab = '') {
+  const defaultTab = getDefaultTabForRole(isAdmin);
+  if (!rawTab) return defaultTab;
+
+  if (isAdmin) {
+    if (rawTab === 'analytics') {
+      if (rawSubtab === 'overview') return 'admin-overview';
+      if (rawSubtab === 'users') return 'user-management';
+      return 'ai-assistant';
+    }
+    const mapped = LEGACY_ADMIN_TAB_MAP[rawTab] || rawTab;
+    return ADMIN_VALID_TABS.has(mapped) ? mapped : defaultTab;
+  }
+
+  const mapped = LEGACY_USER_TAB_MAP[rawTab] || rawTab;
+  return USER_VALID_TABS.has(mapped) ? mapped : defaultTab;
+}
+
+function normalizeRouteForRole(rawTab, rawSubtab = '', isAdmin = false) {
+  const safeTab = normalizeTabForRole(rawTab, isAdmin, rawSubtab);
+  if (isAdmin && safeTab === 'flood-intelligence') {
+    const candidate = VALID_INTELLIGENCE_SUBTABS.has(rawSubtab)
+      ? rawSubtab
+      : VALID_INTELLIGENCE_SUBTABS.has(rawTab)
+      ? rawTab
+      : 'satellite';
+    return { tab: safeTab, subtab: candidate };
+  }
+  return { tab: safeTab, subtab: '' };
 }
 
 function ViewLoadingFallback() {
@@ -103,18 +187,25 @@ export default function App() {
     activeAuthToken,
     authStatus,
     isFirebaseAuthenticated,
-    isAdmin,
-    userRole,
-    roleReady,
+    sessionReady,
     welcomeBanner,
     dismissWelcomeBanner,
     firebaseUser,
     userProfile,
+    isAdmin,
+    logoutTransitioning,
+    completeLogoutTransition,
   } = useAuth();
 
+  const initialRoute = readRouteFromUrl();
+  const initialNormalized = normalizeRouteForRole(initialRoute.rawTab, initialRoute.rawSubtab, isAdmin);
+
   const [welcomeAvatarFailed, setWelcomeAvatarFailed] = useState(false);
-  const [activeTab, setActiveTab] = useState(() => readRawTabFromUrl() || 'user-dashboard');
-  const [intelligenceSubTab, setIntelligenceSubTab] = useState('satellite'); // 'satellite' | 'hotspots' | 'history' | 'command'
+  const [activeTab, setActiveTab] = useState(() => initialNormalized.tab);
+  const [intelligenceSubTab, setIntelligenceSubTab] = useState(() =>
+    initialNormalized.tab === 'flood-intelligence' ? initialNormalized.subtab : 'satellite'
+  );
+  const [mapsInitialTab, setMapsInitialTab] = useState('current');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -132,7 +223,7 @@ export default function App() {
   const [actionNotice, setActionNotice] = useState(null);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
-  // Admin Modals state
+  // Modals state
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isSimulationOpen, setIsSimulationOpen] = useState(false);
   const [isMlModelOpen, setIsMlModelOpen] = useState(false);
@@ -145,67 +236,90 @@ export default function App() {
   const [simIntensity, setSimIntensity] = useState(45);
   const [isSimActive, setIsSimActive] = useState(false);
 
-  const syncUrlToTab = useCallback((safeTab, isAdminRole) => {
-    const defaultTab = isAdminRole ? 'admin-overview' : 'user-dashboard';
-    try {
-      const url = new URL(window.location.href);
-      if (safeTab === defaultTab) {
-        url.searchParams.delete('tab');
+  const buildRouteUrl = useCallback((safeTab, safeSubtab = '') => {
+    const url = new URL(window.location.href);
+    if (safeTab === 'admin-overview' || safeTab === 'user-dashboard') {
+      url.searchParams.delete('tab');
+      url.searchParams.delete('subtab');
+    } else {
+      url.searchParams.set('tab', safeTab);
+      if (safeSubtab) {
+        url.searchParams.set('subtab', safeSubtab);
       } else {
-        url.searchParams.set('tab', safeTab);
+        url.searchParams.delete('subtab');
       }
-      if (url.toString() !== window.location.href) {
-        window.history.replaceState({ tab: safeTab }, '', url.toString());
-      }
-    } catch {
-      // Ignore history errors in restricted contexts
     }
+    return url.toString();
   }, []);
 
-  // Strict RBAC tab validation whenever role changes or auth completes
-  useEffect(() => {
-    if (!isFirebaseAuthenticated || !roleReady) return;
-    setActiveTab((prev) => {
-      const safe = getSafeTabForRole(prev, isAdmin);
-      syncUrlToTab(safe, isAdmin);
-      return safe;
-    });
-  }, [isFirebaseAuthenticated, roleReady, isAdmin, syncUrlToTab]);
+  const applyRouteState = useCallback(
+    (rawTab, rawSubtab = '', historyMode = 'push') => {
+      if (rawTab === 'location-search') {
+        setMapsInitialTab('marked');
+      } else if (rawTab === 'google-maps' || rawTab === 'my-location') {
+        setMapsInitialTab('current');
+      }
 
-  // Navigate with browser Back/Forward history sync and strict RBAC enforcement
-  const navigateToTab = useCallback(
-    (nextTab) => {
-      const safeTab = getSafeTabForRole(nextTab, isAdmin);
-      setActiveTab(safeTab);
-      const defaultTab = isAdmin ? 'admin-overview' : 'user-dashboard';
-      try {
-        const url = new URL(window.location.href);
-        if (safeTab === defaultTab) {
-          url.searchParams.delete('tab');
-        } else {
-          url.searchParams.set('tab', safeTab);
+      const normalized = normalizeRouteForRole(rawTab, rawSubtab, isAdmin);
+      setActiveTab(normalized.tab);
+      if (normalized.tab === 'flood-intelligence') {
+        setIntelligenceSubTab(normalized.subtab || 'satellite');
+      }
+
+      if (historyMode !== 'none') {
+        try {
+          const targetUrl = buildRouteUrl(normalized.tab, normalized.subtab);
+          if (targetUrl !== window.location.href) {
+            if (historyMode === 'replace') {
+              window.history.replaceState(normalized, '', targetUrl);
+            } else {
+              window.history.pushState(normalized, '', targetUrl);
+            }
+          }
+        } catch {
+          // Ignore history errors in restricted contexts
         }
-        if (url.toString() !== window.location.href) {
-          window.history.pushState({ tab: safeTab }, '', url.toString());
-        }
-      } catch {
-        // Ignore history errors in restricted contexts
       }
     },
-    [isAdmin]
+    [buildRouteUrl, isAdmin]
+  );
+
+  useEffect(() => {
+    if (!isFirebaseAuthenticated || !sessionReady) return;
+    const { rawTab, rawSubtab } = readRouteFromUrl();
+    applyRouteState(rawTab || getDefaultTabForRole(isAdmin), rawSubtab, 'replace');
+  }, [isFirebaseAuthenticated, sessionReady, isAdmin, applyRouteState]);
+
+  const navigateToTab = useCallback(
+    (nextTab, nextSubtab = '') => {
+      applyRouteState(nextTab, nextSubtab, 'push');
+    },
+    [applyRouteState]
   );
 
   useEffect(() => {
     const onPopState = () => {
-      const raw = readRawTabFromUrl();
-      setActiveTab(getSafeTabForRole(raw, isAdmin));
+      if (!isFirebaseAuthenticated) {
+        try {
+          const cleanPath = window.location.pathname || '/';
+          if (window.location.search) {
+            window.history.replaceState({ loggedOut: true }, '', cleanPath);
+          }
+        } catch {
+          // ignore
+        }
+        setActiveTab(getDefaultTabForRole(false));
+        return;
+      }
+      const { rawTab, rawSubtab } = readRouteFromUrl();
+      applyRouteState(rawTab || getDefaultTabForRole(isAdmin), rawSubtab, 'none');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isAdmin]);
+  }, [isFirebaseAuthenticated, isAdmin, applyRouteState]);
 
   const fetchEmergencyAlerts = useCallback(async () => {
-    if (!isFirebaseAuthenticated || !roleReady) return;
+    if (!isFirebaseAuthenticated || !sessionReady) return;
     try {
       const [alertsRes, advisoriesRes] = await Promise.all([
         api.getEmergencyAlerts(activeAuthToken).catch(() => null),
@@ -222,22 +336,19 @@ export default function App() {
     } catch {
       // Preserve last known state on transient failure
     }
-  }, [isFirebaseAuthenticated, roleReady, activeAuthToken]);
+  }, [isFirebaseAuthenticated, sessionReady, activeAuthToken]);
 
   const fetchData = useCallback(async () => {
-    if (!isFirebaseAuthenticated || !roleReady) return;
+    if (!isFirebaseAuthenticated || !sessionReady) return;
     try {
       setRefreshing(true);
-      const requests = [
+      const [summary, health, alertsRes, advisoriesRes, overviewRes] = await Promise.all([
         api.getDashboardSummary(),
         api.getHealth().catch((err) => ({ status: 'degraded', error: err.message })),
         api.getEmergencyAlerts(activeAuthToken).catch(() => null),
         api.getPublicAdvisories().catch(() => null),
         isAdmin ? api.getAdminOverview().catch(() => null) : Promise.resolve(null),
-      ];
-
-      const [summary, health, alertsRes, advisoriesRes, adminOverviewRes] =
-        await Promise.all(requests);
+      ]);
 
       setDashboardData(summary);
       setHealthData(health);
@@ -249,8 +360,8 @@ export default function App() {
           message: advisoriesRes.maintenanceMessage || '',
         });
       }
-      if (isAdmin && adminOverviewRes?.reports) {
-        setPendingReportsCount(Number(adminOverviewRes.reports.pending || 0));
+      if (isAdmin && overviewRes?.reports) {
+        setPendingReportsCount(Number(overviewRes.reports.pending || 0));
       } else if (!isAdmin) {
         setPendingReportsCount(0);
       }
@@ -272,11 +383,10 @@ export default function App() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isFirebaseAuthenticated, roleReady, activeAuthToken, isAdmin]);
+  }, [isFirebaseAuthenticated, sessionReady, activeAuthToken, isAdmin]);
 
-  // Visibility-aware telemetry polling (strictly gated on verified RBAC session)
   useEffect(() => {
-    if (!isFirebaseAuthenticated || !roleReady) {
+    if (!isFirebaseAuthenticated || !sessionReady) {
       setDashboardData(null);
       setEmergencyState(null);
       setPublicAdvisories([]);
@@ -286,6 +396,13 @@ export default function App() {
       setIsCalculatorOpen(false);
       setIsSimulationOpen(false);
       setIsMlModelOpen(false);
+      setModalStation(null);
+      setSelectedStation(null);
+      setMobileSidebarOpen(false);
+      if (authStatus === 'unauthenticated') {
+        setActiveTab(getDefaultTabForRole(false));
+        setIntelligenceSubTab('satellite');
+      }
       setLoading(true);
       return undefined;
     }
@@ -308,7 +425,7 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isFirebaseAuthenticated, roleReady, fetchData]);
+  }, [isFirebaseAuthenticated, sessionReady, fetchData]);
 
   useEffect(() => {
     setWelcomeAvatarFailed(false);
@@ -321,10 +438,9 @@ export default function App() {
   }, []);
 
   const handleAcknowledgeAlert = async (alertId) => {
-    if (!isAdmin) return;
     try {
       await api.acknowledgeAlert(alertId, {
-        operator_name: userProfile?.displayName || 'Administrator',
+        operator_name: userProfile?.displayName || 'Control Operator',
         notes: 'Barricades & pumps activated.',
       });
       setActionNotice(null);
@@ -335,10 +451,9 @@ export default function App() {
   };
 
   const handleResolveAlert = async (alertId) => {
-    if (!isAdmin) return;
     try {
       await api.resolveAlert(alertId, {
-        operator_name: userProfile?.displayName || 'Administrator',
+        operator_name: userProfile?.displayName || 'Control Operator',
         resolution_notes: 'Water level confirmed safely receded.',
       });
       setActionNotice(null);
@@ -349,7 +464,6 @@ export default function App() {
   };
 
   const handleTriggerCloudburstOnStation = async (locationId) => {
-    if (!isAdmin) return;
     try {
       await api.injectSimulationScenario({
         scenario: 'monsoon_cloudburst',
@@ -363,7 +477,6 @@ export default function App() {
   };
 
   const handleSyncWeather = async () => {
-    if (!isAdmin) return;
     try {
       setIsSyncingWeather(true);
       await api.syncWeather();
@@ -376,8 +489,7 @@ export default function App() {
     }
   };
 
-  // Show loading screen while Firebase Auth or backend RBAC role is resolving
-  if (authStatus === 'loading' || (authStatus === 'authenticated' && !roleReady)) {
+  if (authStatus === 'loading' || (authStatus === 'authenticated' && !sessionReady)) {
     return (
       <div
         style={{
@@ -414,7 +526,7 @@ export default function App() {
             VERIFYING SECURE SESSION...
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-            Validating Firebase credentials and role-based access permissions.
+            Validating Firebase credentials and loading your Urban Flood workspace.
           </div>
         </div>
       </div>
@@ -422,6 +534,9 @@ export default function App() {
   }
 
   if (!isFirebaseAuthenticated) {
+    if (logoutTransitioning) {
+      return <FloodVanishLogoutOverlay onComplete={completeLogoutTransition} />;
+    }
     return <AuthPortalView />;
   }
 
@@ -448,7 +563,7 @@ export default function App() {
               letterSpacing: '0.04em',
             }}
           >
-            {isAdmin ? 'ADMIN COMMAND CENTRE' : 'URBAN FLOOD SAFETY PORTAL'}
+            URBAN FLOOD COMMAND CENTER
           </div>
           <div style={{ fontSize: '0.85rem' }}>
             Synchronizing hydrological sensors, maps & early warning feeds...
@@ -466,41 +581,30 @@ export default function App() {
   const activeThreats = dashboardData?.active_threats || [];
   const pendingEmergencyCount = isAdmin ? emergencyState?.pendingCount || 0 : 0;
   const latestPendingAlert = isAdmin ? emergencyState?.pendingAlerts?.[0] || null : null;
-  const safeActiveTab = getSafeTabForRole(activeTab, isAdmin);
+  const safeActiveTab = normalizeTabForRole(activeTab, isAdmin, intelligenceSubTab);
 
   return (
-    <div
-      className="app-shell"
-      style={{
-        background: 'var(--bg-app-gradient)',
-        minHeight: '100vh',
-        color: 'var(--text-primary)',
-        display: 'flex',
-      }}
-    >
-      {/* Role-Specific Collapsible Sidebar */}
-      {isAdmin ? (
-        <AdminSidebar
-          activeTab={safeActiveTab}
-          onSelectTab={navigateToTab}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-          mobileOpen={mobileSidebarOpen}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
-          pendingAlertsCount={pendingEmergencyCount}
-          pendingReportsCount={pendingReportsCount}
-        />
-      ) : (
-        <UserSidebar
-          activeTab={safeActiveTab}
-          onSelectTab={navigateToTab}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-          mobileOpen={mobileSidebarOpen}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
-          advisoriesCount={publicAdvisories.length}
-        />
-      )}
+    <InteractiveWaterBackground variant="dashboard">
+      <div
+        className="app-shell app-shell-over-water"
+        style={{
+          minHeight: '100vh',
+          color: 'var(--text-primary)',
+          display: 'flex',
+        }}
+      >
+      {/* Role-Scoped Collapsible Sidebar */}
+      <Sidebar
+        activeTab={safeActiveTab}
+        onSelectTab={navigateToTab}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        pendingAlertsCount={isAdmin ? pendingEmergencyCount : 0}
+        pendingReportsCount={isAdmin ? pendingReportsCount : 0}
+        isAdmin={isAdmin}
+      />
 
       {/* Right Main Shell */}
       <div
@@ -560,21 +664,21 @@ export default function App() {
           </div>
         )}
 
-        {/* Role-Aware Single-Row Top Header */}
+        {/* Unified Single-Row Top Header */}
         <Header
           health={healthData}
           isRefreshing={refreshing}
           onRefresh={fetchData}
-          onOpenSimulation={isAdmin ? () => setIsSimulationOpen(true) : null}
-          onOpenMlModel={isAdmin ? () => setIsMlModelOpen(true) : null}
+          onOpenSimulation={isAdmin ? () => setIsSimulationOpen(true) : undefined}
+          onOpenMlModel={isAdmin ? () => setIsMlModelOpen(true) : undefined}
           activeTab={safeActiveTab}
           onTabChange={navigateToTab}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          pendingAlertsCount={pendingEmergencyCount}
-          userRole={userRole || 'user'}
+          pendingAlertsCount={isAdmin ? pendingEmergencyCount : 0}
+          isAdmin={isAdmin}
         />
 
-        {/* Platform Maintenance Notice (when toggled in System Settings) */}
+        {/* Platform Maintenance Notice */}
         {maintenanceStatus.enabled && (
           <div className="content-section-pad" style={{ padding: '12px 20px 0 20px' }}>
             <div
@@ -604,7 +708,7 @@ export default function App() {
               {isAdmin && (
                 <button
                   type="button"
-                  onClick={() => navigateToTab('system-settings')}
+                  onClick={() => navigateToTab('settings')}
                   className="glass-btn-secondary"
                   style={{ padding: '4px 10px', fontSize: '0.72rem' }}
                 >
@@ -709,20 +813,20 @@ export default function App() {
                         fontWeight: '800',
                         padding: '2px 8px',
                         borderRadius: '6px',
-                        background: isAdmin ? 'rgba(245, 158, 11, 0.18)' : 'var(--risk-low-bg)',
-                        border: `1px solid ${isAdmin ? 'rgba(245, 158, 11, 0.5)' : 'var(--risk-low)'}`,
-                        color: isAdmin ? '#fbbf24' : 'var(--risk-low)',
+                        background: 'var(--risk-low-bg)',
+                        border: '1px solid var(--risk-low)',
+                        color: 'var(--risk-low)',
                       }}
                     >
                       <ShieldCheck size={12} />
-                      {isAdmin ? 'Administrator Role' : 'Public User Role'}
+                      {isAdmin ? 'Administrator Access' : 'Public User Access'}
                     </span>
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                     Signed in as {userProfile?.email || firebaseUser?.email || welcomeBanner.email} •{' '}
                     {isAdmin
-                      ? 'Full flood governance, monitoring & alert approval active.'
-                      : 'Live local flood maps, advisories & safety monitoring active.'}
+                      ? 'Full administrative control, sensor management, SMS approval & platform settings active.'
+                      : 'Public flood risk monitoring, live advisories & personal SMS alerts active.'}
                   </div>
                 </div>
               </div>
@@ -750,7 +854,7 @@ export default function App() {
           />
         </div>
 
-        {/* Admin-Only Pending Emergency SMS Approval Bar */}
+        {/* Pending Emergency SMS Approval Shortcut Bar (Admin Only) */}
         {isAdmin && pendingEmergencyCount > 0 && safeActiveTab !== 'emergency-alerts' && (
           <div className="content-section-pad" style={{ padding: '0 20px 12px 20px' }}>
             <div
@@ -797,7 +901,7 @@ export default function App() {
                   flexShrink: 0,
                 }}
               >
-                Review & Approve SMS <ArrowRight size={13} />
+                Review &amp; Approve SMS <ArrowRight size={13} />
               </button>
             </div>
           </div>
@@ -847,79 +951,16 @@ export default function App() {
           </div>
         )}
 
-        {/* Main Role-Isolated Content Area */}
+        {/* Role-Isolated Main Content Area */}
         <main className="content-section-pad" style={{ flex: 1, padding: '0 20px 24px 20px' }}>
           <Suspense fallback={<ViewLoadingFallback />}>
             {isAdmin ? (
               <>
-                {/* 1. Admin Overview */}
+                {/* ADMIN 1. Admin Overview & Live Telemetry */}
                 {safeActiveTab === 'admin-overview' && (
-                  <AdminOverviewView onNavigateTab={navigateToTab} />
-                )}
-
-                {/* 2. Flood Intelligence Hub (Satellite Radar, Hotspots, History, Command Diagnostics) */}
-                {safeActiveTab === 'flood-intelligence' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div
-                      className="glass-panel"
-                      style={{
-                        padding: '14px 18px',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '12px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '900', fontSize: '0.96rem', color: 'var(--text-primary)' }}>
-                        <Radar size={18} style={{ color: 'var(--accent-text)' }} />
-                        <span>FLOOD INTELLIGENCE SUITE</span>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {[
-                          { id: 'satellite', label: 'Satellite Radar', icon: Satellite },
-                          { id: 'hotspots', label: 'Flood Hotspots', icon: Flame },
-                          { id: 'history', label: 'Historical Records', icon: Clock },
-                          { id: 'command', label: 'Infrastructure Impact', icon: Server },
-                        ].map((sub) => {
-                          const Icon = sub.icon;
-                          const active = intelligenceSubTab === sub.id;
-                          return (
-                            <button
-                              key={sub.id}
-                              type="button"
-                              onClick={() => setIntelligenceSubTab(sub.id)}
-                              className={active ? 'glass-btn-primary' : 'glass-btn-secondary'}
-                              style={{ padding: '7px 12px', fontSize: '0.76rem' }}
-                            >
-                              <Icon size={14} />
-                              {sub.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {intelligenceSubTab === 'satellite' && <SatelliteIntelligenceView />}
-                    {intelligenceSubTab === 'hotspots' && (
-                      <FloodHotspotsView
-                        onSelectHotspot={(item) => {
-                          setSelectedStation(item);
-                          navigateToTab('digital-twin');
-                        }}
-                      />
-                    )}
-                    {intelligenceSubTab === 'history' && (
-                      <HistoryPage locations={dashboardData?.locations || []} />
-                    )}
-                    {intelligenceSubTab === 'command' && <AdminCommandCentreView />}
-                  </div>
-                )}
-
-                {/* 3. Live Monitoring */}
-                {safeActiveTab === 'live-monitoring' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                    <AdminOverviewView onNavigateTab={navigateToTab} />
+
                     <div
                       style={{
                         display: 'grid',
@@ -991,24 +1032,44 @@ export default function App() {
                             <MapPin size={16} style={{ color: 'var(--accent-text)' }} />
                             Live Sensor Hydrological Map
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => navigateToTab('risk-assessment')}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: 'var(--accent-text)',
-                              fontSize: '0.75rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontWeight: '700',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            Risk Assessment <ArrowRight size={13} />
-                          </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <button
+                              type="button"
+                              onClick={() => navigateToTab('sensor-monitoring')}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--accent-text)',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontWeight: '700',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <Radio size={13} /> Sensor Telemetry
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigateToTab('risk-assessment')}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--accent-text)',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontWeight: '700',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              Risk Assessment <ArrowRight size={13} />
+                            </button>
+                          </div>
                         </div>
                         <MapComponent
                           locations={dashboardData?.locations || []}
@@ -1043,10 +1104,121 @@ export default function App() {
                         canModerate={true}
                       />
                     </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                        gap: '20px',
+                      }}
+                    >
+                      <RiskDistribution distribution={dashboardData?.risk_distribution} />
+                      <LocationTable
+                        locations={dashboardData?.locations || []}
+                        onSelectLocation={(loc) => setModalStation(loc)}
+                      />
+                    </div>
                   </div>
                 )}
 
-                {/* 4. Risk Assessment */}
+                {/* ADMIN 2. IoT Sensor Data Monitoring (Read-Only Telemetry) */}
+                {safeActiveTab === 'sensor-monitoring' && (
+                  <SensorMonitoringView
+                    locations={dashboardData?.locations || []}
+                    allowManagement={false}
+                  />
+                )}
+
+                {/* ADMIN 3. Sensor Management (Register, Edit, Delete & Ingest) */}
+                {safeActiveTab === 'sensor-management' && (
+                  <SensorMonitoringView
+                    locations={dashboardData?.locations || []}
+                    allowManagement={true}
+                  />
+                )}
+
+                {/* ADMIN 4. Flood Intelligence Suite */}
+                {safeActiveTab === 'flood-intelligence' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div
+                      className="glass-panel"
+                      style={{
+                        padding: '14px 18px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '12px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontWeight: '900',
+                          fontSize: '0.96rem',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        <Radar size={18} style={{ color: 'var(--accent-text)' }} />
+                        <span>FLOOD INTELLIGENCE SUITE</span>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {[
+                          { id: 'satellite', label: 'Satellite Radar', icon: Satellite },
+                          { id: 'hotspots', label: 'Flood Hotspots', icon: Flame },
+                          { id: 'history', label: 'Historical Records', icon: Clock },
+                          { id: 'command', label: 'Infrastructure Impact', icon: Server },
+                        ].map((sub) => {
+                          const Icon = sub.icon;
+                          const active = intelligenceSubTab === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => navigateToTab('flood-intelligence', sub.id)}
+                              className={active ? 'glass-btn-primary' : 'glass-btn-secondary'}
+                              style={{ padding: '7px 12px', fontSize: '0.76rem' }}
+                            >
+                              <Icon size={14} />
+                              {sub.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {intelligenceSubTab === 'satellite' && <SatelliteIntelligenceView />}
+                    {intelligenceSubTab === 'hotspots' && (
+                      <FloodHotspotsView
+                        onSelectHotspot={(item) => {
+                          setSelectedStation(item);
+                          navigateToTab('digital-twin');
+                        }}
+                      />
+                    )}
+                    {intelligenceSubTab === 'history' && (
+                      <HistoryPage locations={dashboardData?.locations || []} />
+                    )}
+                    {intelligenceSubTab === 'command' && <AdminCommandCentreView />}
+                  </div>
+                )}
+
+                {/* ADMIN 5. Live Monitoring */}
+                {safeActiveTab === 'live-monitoring' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                    <UserDashboardView
+                      onNavigateTab={navigateToTab}
+                      locations={dashboardData?.locations || []}
+                      advisories={publicAdvisories}
+                    />
+                    <EmergencyAssistanceView selectedLocation={selectedStation} />
+                  </div>
+                )}
+
+                {/* ADMIN 6. Flood Risk Assessment */}
                 {safeActiveTab === 'risk-assessment' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                     <div
@@ -1062,10 +1234,10 @@ export default function App() {
                     >
                       <div>
                         <div style={{ fontSize: '1.05rem', fontWeight: '900', color: 'var(--text-primary)' }}>
-                          HYDROLOGICAL RISK ASSESSMENT & STATION DIAGNOSTICS
+                          HYDROLOGICAL RISK ASSESSMENT &amp; STATION DIAGNOSTICS
                         </div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          Inspect station water levels, trigger live weather syncs, or run controlled crisis tests.
+                          Inspect station water levels, trigger live weather syncs, or run scenario tests.
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1121,11 +1293,21 @@ export default function App() {
                       isSyncingWeather={isSyncingWeather}
                       lastUpdated={dashboardData?.last_updated_human}
                       dashboardSummary={dashboardData}
+                      canSimulate={true}
                     />
                   </div>
                 )}
 
-                {/* 5. 3D Flood Simulation */}
+                {/* ADMIN 7. Google Maps Live Location & Street View */}
+                {safeActiveTab === 'google-maps' && (
+                  <LiveLocationDashboardView
+                    initialTab={mapsInitialTab}
+                    onSelectStation={(loc) => setSelectedStation(loc)}
+                    onNavigateToTwin={() => navigateToTab('digital-twin')}
+                  />
+                )}
+
+                {/* ADMIN 8. 3D Flood Simulation */}
                 {safeActiveTab === '3d-simulation' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <CityDigitalTwin3D
@@ -1140,7 +1322,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 6. City Digital Twin */}
+                {/* ADMIN 9. City Digital Twin */}
                 {safeActiveTab === 'digital-twin' && (
                   <CityDigitalTwin3D
                     selectedLocation={selectedStation}
@@ -1152,7 +1334,7 @@ export default function App() {
                   />
                 )}
 
-                {/* 7. What-If Simulator */}
+                {/* ADMIN 10. What-If Simulator */}
                 {safeActiveTab === 'what-if' && (
                   <WhatIfSimulatorView
                     onSyncWithDigitalTwin={(intensity) => {
@@ -1163,30 +1345,21 @@ export default function App() {
                   />
                 )}
 
-                {/* 8. Google Maps */}
-                {safeActiveTab === 'google-maps' && (
-                  <LiveLocationDashboardView
-                    initialTab="current"
-                    onSelectStation={(loc) => setSelectedStation(loc)}
-                    onNavigateToTwin={() => navigateToTab('digital-twin')}
-                  />
-                )}
-
-                {/* 9. Emergency Alert Management */}
+                {/* ADMIN 11. Emergency Alerts & TextBee Approval Queue */}
                 {safeActiveTab === 'emergency-alerts' && (
                   <EmergencyAlertsView
                     mode="admin"
                     viewKind="management"
                     emergencyState={emergencyState}
                     onReloadEmergencyAlerts={fetchEmergencyAlerts}
-                    onNavigateToSmsSettings={() => navigateToTab('sms-management')}
+                    onNavigateToSmsSettings={() => navigateToTab('sms-settings')}
                     locations={dashboardData?.locations || []}
                     advisories={publicAdvisories}
                   />
                 )}
 
-                {/* 10. SMS Management */}
-                {safeActiveTab === 'sms-management' && (
+                {/* ADMIN 12. SMS Settings & Gateway Controls */}
+                {safeActiveTab === 'sms-settings' && (
                   <SmsAlertSettingsView
                     mode="admin"
                     locations={dashboardData?.locations || []}
@@ -1194,75 +1367,82 @@ export default function App() {
                   />
                 )}
 
-                {/* 11. User Management */}
+                {/* ADMIN 13. Public Flood Reports & Verification */}
+                {safeActiveTab === 'public-reports' && <CommunityReportsView mode="admin" />}
+
+                {/* ADMIN 14. User Management & Role Directory */}
                 {safeActiveTab === 'user-management' && <AdminUserManagementView />}
 
-                {/* 12. Public Reports Moderation */}
-                {safeActiveTab === 'public-reports' && (
-                  <CommunityReportsView mode="admin" section="moderate" />
+                {/* ADMIN 15. AI and Analytics */}
+                {safeActiveTab === 'ai-assistant' && (
+                  <GeminiAiAssistantView selectedLocation={selectedStation} isAdmin={true} />
                 )}
 
-                {/* 13. AI and Analytics */}
-                {safeActiveTab === 'ai-analytics' && (
-                  <GeminiAiAssistantView mode="admin" selectedLocation={selectedStation} />
-                )}
-
-                {/* 14. System Settings */}
-                {safeActiveTab === 'system-settings' && (
+                {/* ADMIN 16. System Settings */}
+                {safeActiveTab === 'settings' && (
                   <AdminSystemSettingsView onSettingsUpdated={fetchData} />
                 )}
 
-                {/* 15. Admin Profile */}
-                {safeActiveTab === 'admin-profile' && (
-                  <UserProfileView
-                    mode="admin"
-                    onNavigateSms={() => navigateToTab('sms-management')}
-                  />
+                {/* ADMIN 17. Admin Profile */}
+                {safeActiveTab === 'my-profile' && (
+                  <UserProfileView onNavigateSms={() => navigateToTab('sms-settings')} />
                 )}
               </>
             ) : (
               <>
-                {/* 1. User Dashboard */}
+                {/* USER 1. Public Flood Portal Dashboard */}
                 {safeActiveTab === 'user-dashboard' && (
-                  <UserDashboardView
-                    onNavigateTab={navigateToTab}
-                    locations={dashboardData?.locations || []}
-                    advisories={publicAdvisories}
-                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                    <UserDashboardView
+                      onNavigateTab={navigateToTab}
+                      locations={dashboardData?.locations || []}
+                      advisories={publicAdvisories}
+                    />
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                        gap: '20px',
+                      }}
+                    >
+                      <WeatherWidget
+                        selectedLocation={selectedStation}
+                        locations={dashboardData?.locations || []}
+                        onSelectLocation={(loc) => setSelectedStation(loc)}
+                      />
+                      <AlertFeed
+                        alerts={dashboardData?.recent_alerts || []}
+                        canModerate={false}
+                      />
+                    </div>
+                  </div>
                 )}
 
-                {/* 2. Live Flood Map (Read-Only Public View) */}
+                {/* USER 2. Live Flood Map (Read-Only Visualization) */}
                 {safeActiveTab === 'live-map' && (
                   <RiskMapPage
                     locations={dashboardData?.locations || []}
                     selectedLocation={selectedStation}
                     onSelectLocation={(loc) => setSelectedStation(loc)}
                     onOpenStationDetail={(loc) => setModalStation(loc)}
-                    onOpenSimulation={null}
-                    onSyncWeather={null}
+                    onSyncWeather={handleSyncWeather}
+                    isSyncingWeather={isSyncingWeather}
                     lastUpdated={dashboardData?.last_updated_human}
                     dashboardSummary={dashboardData}
+                    canSimulate={false}
                   />
                 )}
 
-                {/* 3. My Location Assessment */}
-                {safeActiveTab === 'my-location' && (
+                {/* USER 3 & 4. My Location Assessment & Location Search */}
+                {(safeActiveTab === 'my-location' || safeActiveTab === 'location-search') && (
                   <LiveLocationDashboardView
-                    initialTab="current"
+                    initialTab={mapsInitialTab}
                     onSelectStation={(loc) => setSelectedStation(loc)}
                   />
                 )}
 
-                {/* 4. Location Search */}
-                {safeActiveTab === 'location-search' && (
-                  <LiveLocationDashboardView
-                    initialTab="marked"
-                    onSelectStation={(loc) => setSelectedStation(loc)}
-                  />
-                )}
-
-                {/* 5. Public Flood Advisories */}
-                {safeActiveTab === 'advisories' && (
+                {/* USER 5. Public Advisories (Read-Only) */}
+                {safeActiveTab === 'public-advisories' && (
                   <EmergencyAlertsView
                     mode="user"
                     viewKind="advisories"
@@ -1274,8 +1454,8 @@ export default function App() {
                   />
                 )}
 
-                {/* 6. Emergency Notifications */}
-                {safeActiveTab === 'notifications' && (
+                {/* USER 6. Emergency Notifications (Read-Only) */}
+                {safeActiveTab === 'emergency-notifications' && (
                   <EmergencyAlertsView
                     mode="user"
                     viewKind="notifications"
@@ -1287,7 +1467,7 @@ export default function App() {
                   />
                 )}
 
-                {/* 7. My SMS Settings */}
+                {/* USER 7. My SMS Settings (Personal Opt-in & Phone Verification Only) */}
                 {safeActiveTab === 'my-sms' && (
                   <SmsAlertSettingsView
                     mode="user"
@@ -1296,31 +1476,24 @@ export default function App() {
                   />
                 )}
 
-                {/* 8. Report Flooding */}
-                {safeActiveTab === 'report-flooding' && (
-                  <CommunityReportsView mode="user" section="report-flooding" />
-                )}
+                {/* USER 8. Report Flooding (Citizen Submission) */}
+                {safeActiveTab === 'report-flooding' && <CommunityReportsView mode="submit" />}
 
-                {/* 9. My Reports */}
-                {safeActiveTab === 'my-reports' && (
-                  <CommunityReportsView mode="user" section="my-reports" />
-                )}
+                {/* USER 9. My Reports & Verified Public Feed */}
+                {safeActiveTab === 'my-reports' && <CommunityReportsView mode="my-reports" />}
 
-                {/* 10. AI Safety Assistant */}
+                {/* USER 10. AI Safety Assistant */}
                 {safeActiveTab === 'ai-safety' && (
-                  <GeminiAiAssistantView mode="user" selectedLocation={selectedStation} />
+                  <GeminiAiAssistantView selectedLocation={selectedStation} isAdmin={false} />
                 )}
 
-                {/* 11. My Profile */}
+                {/* USER 11. My Profile */}
                 {safeActiveTab === 'my-profile' && (
-                  <UserProfileView
-                    mode="user"
-                    onNavigateSms={() => navigateToTab('my-sms')}
-                  />
+                  <UserProfileView onNavigateSms={() => navigateToTab('my-sms')} />
                 )}
 
-                {/* 12. User Settings (Theme, Glassmorphism & RGB Personalization) */}
-                {safeActiveTab === 'user-settings' && <SettingsView />}
+                {/* USER 12. Personal Appearance & Theme Settings */}
+                {safeActiveTab === 'settings' && <SettingsView />}
               </>
             )}
           </Suspense>
@@ -1349,14 +1522,15 @@ export default function App() {
         </>
       )}
 
-      {/* Station Detail Modal (Crisis simulation hidden for public users) */}
+      {/* Station Detail Modal */}
       <StationDetailModal
         location={modalStation}
         isOpen={Boolean(modalStation)}
         onClose={() => setModalStation(null)}
-        onTriggerCloudburst={isAdmin ? (id) => handleTriggerCloudburstOnStation(id) : null}
+        onTriggerCloudburst={isAdmin ? (id) => handleTriggerCloudburstOnStation(id) : undefined}
         canSimulate={isAdmin}
       />
-    </div>
+      </div>
+    </InteractiveWaterBackground>
   );
 }

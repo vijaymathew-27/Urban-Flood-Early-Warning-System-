@@ -6,11 +6,8 @@ import {
   Clock,
   Menu,
   ShieldAlert,
-  Shield,
-  Users,
 } from 'lucide-react';
-import { ADMIN_TAB_TITLE_MAP } from './AdminSidebar';
-import { USER_TAB_TITLE_MAP } from './UserSidebar';
+import { TAB_TITLE_MAP } from './Sidebar';
 
 export default function Header({
   health,
@@ -18,14 +15,13 @@ export default function Header({
   onRefresh,
   onOpenSimulation,
   onOpenMlModel,
-  activeTab = 'user-dashboard',
+  activeTab = 'admin-overview',
   onTabChange = () => {},
   onOpenMobileSidebar = () => {},
   pendingAlertsCount = 0,
-  userRole = 'user',
+  isAdmin = false,
 }) {
   const [timeStr, setTimeStr] = useState('');
-  const isAdmin = userRole === 'admin';
 
   useEffect(() => {
     const updateTime = () => {
@@ -38,9 +34,12 @@ export default function Header({
   }, []);
 
   const isHealthy = health && health.status === 'healthy';
-  const currentTitle = isAdmin
-    ? ADMIN_TAB_TITLE_MAP[activeTab] || 'Admin Overview'
-    : USER_TAB_TITLE_MAP[activeTab] || 'My Dashboard';
+  const currentTitle =
+    activeTab === 'settings'
+      ? isAdmin
+        ? 'System Settings'
+        : 'Settings'
+      : TAB_TITLE_MAP[activeTab] || (isAdmin ? 'Admin Overview' : 'My Dashboard');
 
   return (
     <header
@@ -87,23 +86,6 @@ export default function Header({
             }}
           >
             <span>{currentTitle}</span>
-            <span
-              style={{
-                fontSize: '0.64rem',
-                background: isAdmin ? 'rgba(245, 158, 11, 0.18)' : 'var(--accent-soft)',
-                border: `1px solid ${isAdmin ? 'rgba(245, 158, 11, 0.5)' : 'var(--accent-primary)'}`,
-                color: isAdmin ? '#fbbf24' : 'var(--accent-text)',
-                padding: '2px 7px',
-                borderRadius: '6px',
-                fontWeight: '800',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              {isAdmin ? <Shield size={10} /> : <Users size={10} />}
-              {isAdmin ? 'ADMIN PANEL' : 'USER PANEL'}
-            </span>
           </div>
           <div
             style={{
@@ -115,13 +97,13 @@ export default function Header({
             }}
           >
             {isAdmin
-              ? 'Full Command Center • Telemetry • SMS Governance'
-              : 'Public Flood Intelligence • Maps • Safety Alerts'}
+              ? 'Administrator Command • Live Telemetry • Approvals • System Operations'
+              : 'Public Flood Safety • Live Maps • Advisories • Personal SMS Alerts'}
           </div>
         </div>
       </div>
 
-      {/* Right: Pending Alerts Shortcut (Admin Only), UTC Clock, Status & Role Actions */}
+      {/* Right: Pending Alerts Shortcut, UTC Clock, Status & Platform Controls */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         {isAdmin && pendingAlertsCount > 0 && (
           <button

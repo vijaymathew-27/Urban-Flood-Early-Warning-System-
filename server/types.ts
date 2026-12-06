@@ -214,6 +214,7 @@ export interface PersistedUserProfile {
   providerId: string;
   emailVerified: boolean;
   role: UserRole;
+  roleSource?: 'env_allowlist' | 'manual_admin' | 'default_user';
   accountStatus: AccountStatus;
   createdAt: string;
   updatedAt: string;
@@ -225,15 +226,26 @@ export interface PersistedUserProfile {
 
 export interface PlatformSettings {
   warningWaterLevelPct: number;
+  moderateRiskThreshold?: number;
   highRiskThreshold: number;
   criticalRiskThreshold: number;
   monitoringIntervalSec: number;
+  monitoringIntervalMinutes?: number;
   weatherSyncEnabled: boolean;
   publicRegistrationEnabled: boolean;
   publicReportingEnabled: boolean;
   smsAlertsGloballyEnabled: boolean;
+  allowUserRegistration?: boolean;
+  allowPublicReporting?: boolean;
+  smsAlertsEnabled?: boolean;
   maintenanceMode: boolean;
   maintenanceBanner: string;
+  maintenanceMessage?: string;
+  thresholds?: {
+    moderate: number;
+    high: number;
+    critical: number;
+  };
   updatedAt: string;
   updatedBy: string;
 }
@@ -389,3 +401,79 @@ export interface EmergencyAlertApprovalRecord {
   errorMessage: string | null;
   actionsHistory: EmergencyAlertActionEntry[];
 }
+
+export type SensorCategory =
+  | 'water_level'
+  | 'rainfall'
+  | 'water_flow'
+  | 'soil_moisture'
+  | 'drainage';
+
+export type SensorOperationalStatus = 'Active' | 'Offline' | 'Warning' | 'Critical';
+
+export type SensorTrend = 'Increasing' | 'Decreasing' | 'Stable';
+
+export type SensorThresholdDirection = 'above' | 'below';
+
+export type SensorDataMode = 'live' | 'demo';
+
+export type DrainageBlockageStatus = 'Clear' | 'Partial Blockage' | 'Blocked';
+
+export interface IotSensorRecord {
+  sensorId: string;
+  name: string;
+  sensorType: SensorCategory;
+  locationId: number | null;
+  locationName: string;
+  unit: string;
+  warningThreshold: number;
+  criticalThreshold: number;
+  thresholdDirection: SensorThresholdDirection;
+  isActive: boolean;
+  isDemo: boolean;
+  offlineTimeoutMinutes: number;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface SensorReadingPoint {
+  id: string;
+  sensorId: string;
+  value: number;
+  unit: string;
+  timestamp: string;
+  status: SensorOperationalStatus;
+  isDemo: boolean;
+  blockageStatus?: DrainageBlockageStatus | null;
+  source: string;
+}
+
+export interface SensorEnrichedSnapshot extends IotSensorRecord {
+  currentValue: number | null;
+  status: SensorOperationalStatus;
+  trend: SensorTrend;
+  deltaFromPrevious: number | null;
+  blockageStatus: DrainageBlockageStatus | null;
+  readingCount: number;
+  lastUpdated: string | null;
+}
+
+export interface SensorDiagnosticAlert {
+  id: string;
+  sensorId: string;
+  sensorName: string;
+  sensorType: SensorCategory;
+  locationName: string;
+  severity: 'Normal' | 'Warning' | 'Critical' | 'Offline';
+  alertType: 'THRESHOLD_BREACH' | 'SENSOR_OFFLINE' | 'RAPID_SPIKE' | 'DRAINAGE_BLOCKAGE';
+  message: string;
+  value: number | null;
+  unit: string;
+  timestamp: string;
+  isDemo: boolean;
+  isAdvisoryOnly: true;
+  triggersEmergencySms: false;
+}
+

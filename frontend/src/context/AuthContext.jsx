@@ -18,199 +18,156 @@ import {
 } from '../services/firebase';
 
 const AuthContext = createContext(null);
-const PORTAL_INTENT_KEY = 'uf_portal_intent';
-
-function readStoredPortalIntent() {
-  try {
-    const val = window.sessionStorage.getItem(PORTAL_INTENT_KEY);
-    if (val === 'admin' || val === 'user' || val === 'admin-bootstrap') return val;
-  } catch {
-    // Ignore storage failures
-  }
-  return null;
-}
-
-function writeStoredPortalIntent(intent) {
-  try {
-    if (intent) {
-      window.sessionStorage.setItem(PORTAL_INTENT_KEY, intent);
-    } else {
-      window.sessionStorage.removeItem(PORTAL_INTENT_KEY);
-    }
-  } catch {
-    // Ignore storage failures
-  }
-}
 
 export function AuthProvider({ children }) {
-  // Firebase Authentication & RBAC state
+  // Unified Firebase Authentication state
   const [firebaseUser, setFirebaseUser] = useState(null);
+  const [, setUserRevision] = useState(0);
   const [userProfile, setUserProfile] = useState(null);
   const [authStatus, setAuthStatus] = useState('loading'); // 'loading' | 'unauthenticated' | 'unverified' | 'authenticated'
-  const [roleReady, setRoleReady] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
   const [welcomeBanner, setWelcomeBanner] = useState(null);
   const [authError, setAuthError] = useState('');
-  const [bootstrapStatus, setBootstrapStatus] = useState({
-    loaded: false,
-    bootstrapRequired: false,
-    adminExists: false,
-    secretRequired: false,
-    adminCount: 0,
-  });
+  const [logoutTransitioning, setLogoutTransitioning] = useState(false);
 
   const previousStatusRef = useRef('loading');
   const firestoreTestedRef = useRef(false);
-  const portalIntentRef = useRef(readStoredPortalIntent());
-  const pendingBootstrapSecretRef = useRef('');
+  const logoutFailSafeTimerRef = useRef(null);
+  const syncInFlightRef = useRef({ uid: null, promise: null });
 
-  // SMS / Operator Admin session tokens (kept strictly in React memory)
+  // SMS / Gateway session tokens (kept strictly in React memory)
   const [subscriberToken, setSubscriberToken] = useState(null);
   const [adminToken, setAdminToken] = useState(null);
   const [subscriber, setSubscriber] = useState(null);
   const [adminAuthStatus, setAdminAuthStatus] = useState(null);
 
-  const userRole =
-    userProfile?.role === 'admin' ? 'admin' : userProfile ? 'user' : null;
+  const isFirebaseAuthenticated =
+    authStatus === 'authenticated' && sessionReady && Boolean(userProfile);
 
-  const activeAuthToken = adminToken || subscriberToken;
-  const authRole =
-    userRole === 'admin' || adminToken
+  // Authoritative role from backend profile (never assumed client-side)
+  const userRole =
+    userProfile?.role === 'admin'
       ? 'admin'
-      : subscriberToken || (authStatus === 'authenticated' && subscriber)
+      : userProfile
+      ? 'user'
+      : null;
+  const isAdmin = isFirebaseAuthenticated && userRole === 'admin';
+  const isUser = isFirebaseAuthenticated && userRole === 'user';
+  const activeAuthToken = (isAdmin ? adminToken : null) || subscriberToken;
+  const authRole =
+    isAdmin || (userRole === 'admin' && adminToken)
+      ? 'admin'
+      : subscriberToken || subscriber || isUser
       ? 'subscriber'
       : null;
-
-  const setPortalIntent = useCallback((intent) => {
-    portalIntentRef.current = intent || null;
-    writeStoredPortalIntent(intent || null);
-  }, []);
 
   const clearAuthError = useCallback(() => {
     setAuthError('');
   }, []);
 
-  const refreshBootstrapStatus = useCallback(async () => {
+  const clearAuthenticatedUrlState = useCallback(() => {
     try {
-      const status = await api.getBootstrapStatus();
-      setBootstrapStatus({
-        loaded: true,
-        bootstrapRequired: Boolean(status?.bootstrapRequired),
-        adminExists: Boolean(status?.adminExists),
-        secretRequired: Boolean(status?.secretRequired),
-        adminCount: Number(status?.adminCount || 0),
-      });
-      return status;
+      const cleanPath = window.location.pathname || '/';
+      if (window.location.search || window.location.hash) {
+        window.history.replaceState({ loggedOut: true }, '', cleanPath);
+      }
     } catch {
-      setBootstrapStatus((prev) => ({ ...prev, loaded: true }));
-      return null;
+      // Ignore history errors in sandboxed frames
     }
   }, []);
 
-  useEffect(() => {
-    refreshBootstrapStatus();
-  }, [refreshBootstrapStatus]);
+  const completeLogoutTransition = useCallback(() => {
+    if (logoutFailSafeTimerRef.current) {
+      window.clearTimeout(logoutFailSafeTimerRef.current);
+      logoutFailSafeTimerRef.current = null;
+    }
+    setLogoutTransitioning(false);
+  }, []);
 
-  const forceLocalSignOut = useCallback(
-    async (message = '') => {
-      pendingBootstrapSecretRef.current = '';
-      setPortalIntent(null);
-      await logoutFirebase().catch(() => null);
-      setSubscriberToken(null);
-      setAdminToken(null);
-      setSubscriber(null);
-      setAdminAuthStatus(null);
-      setFirebaseUser(null);
-      setUserProfile(null);
-      setWelcomeBanner(null);
-      setRoleReady(false);
-      previousStatusRef.current = 'unauthenticated';
-      setAuthStatus('unauthenticated');
-      if (message) {
-        setAuthError(message);
-      }
-    },
-    [setPortalIntent]
-  );
+  const forceLocalSignOut = useCallback(async (message = '') => {
+    syncInFlightRef.current = { uid: null, promise: null };
+    await logoutFirebase().catch(() => null);
+    setSubscriberToken(null);
+    setAdminToken(null);
+    setSubscriber(null);
+    setAdminAuthStatus(null);
+    setFirebaseUser(null);
+    setUserProfile(null);
+    setWelcomeBanner(null);
+    setSessionReady(false);
+    previousStatusRef.current = 'unauthenticated';
+    setAuthStatus('unauthenticated');
+    clearAuthenticatedUrlState();
+    if (message) {
+      setAuthError(message);
+    }
+  }, [clearAuthenticatedUrlState]);
 
   const syncBackendSession = useCallback(
     async (fbUser) => {
       if (!fbUser || !fbUser.emailVerified) {
         setUserProfile(null);
-        setRoleReady(false);
+        setSessionReady(false);
         return { ok: false };
       }
 
-      setRoleReady(false);
+      if (syncInFlightRef.current.uid === fbUser.uid && syncInFlightRef.current.promise) {
+        return syncInFlightRef.current.promise;
+      }
 
-      try {
-        // If user just completed Initial Admin Setup, perform atomic bootstrap claim on backend first
-        if (portalIntentRef.current === 'admin-bootstrap') {
-          const secret = pendingBootstrapSecretRef.current || '';
-          try {
-            const bootRes = await api.bootstrapInitialAdmin(secret);
-            pendingBootstrapSecretRef.current = '';
-            setPortalIntent('admin');
-            await refreshBootstrapStatus();
-            if (bootRes?.user) {
-              setUserProfile(bootRes.user);
-              setRoleReady(true);
-              return { ok: true, user: bootRes.user };
-            }
-          } catch (bootErr) {
+      const promise = (async () => {
+        setSessionReady(false);
+
+        try {
+          await fbUser.getIdToken?.(false).catch(() => null);
+          const res = await api.getAuthMe();
+          const resolvedUser = res?.user || null;
+
+          if (!resolvedUser) {
+            await forceLocalSignOut('Unable to verify account session with server.');
+            return { ok: false };
+          }
+
+          if (resolvedUser.accountStatus === 'deactivated') {
             await forceLocalSignOut(
-              bootErr?.message ||
-                'Initial administrator setup could not be completed. Verify the bootstrap secret and account status.'
+              'Your account is currently deactivated. Please contact support for assistance.'
             );
-            await refreshBootstrapStatus();
-            return { ok: false, error: bootErr?.message };
+            return { ok: false, deactivated: true };
+          }
+
+          if (resolvedUser.role !== 'admin') {
+            setAdminToken(null);
+            setAdminAuthStatus(null);
+          }
+
+          setAuthError('');
+          setUserProfile(resolvedUser);
+          if (res?.linkedSubscriber) {
+            setSubscriber(res.linkedSubscriber);
+          } else {
+            setSubscriber(null);
+          }
+          setSessionReady(true);
+          return { ok: true, user: resolvedUser, linkedSubscriber: res?.linkedSubscriber };
+        } catch (err) {
+          const msg =
+            err?.message ||
+            (err?.status === 403
+              ? 'Access denied: this account is deactivated or unauthorized.'
+              : 'Unable to verify server authentication session. Please try again.');
+          await forceLocalSignOut(msg);
+          return { ok: false, error: msg };
+        } finally {
+          if (syncInFlightRef.current.uid === fbUser.uid) {
+            syncInFlightRef.current = { uid: null, promise: null };
           }
         }
+      })();
 
-        const res = await api.getAuthMe();
-        const resolvedUser = res?.user || null;
-
-        if (!resolvedUser) {
-          await forceLocalSignOut('Unable to verify account permissions with server.');
-          return { ok: false };
-        }
-
-        if (resolvedUser.accountStatus === 'deactivated') {
-          await forceLocalSignOut(
-            'Your account has been deactivated by an administrator. Contact support for assistance.'
-          );
-          return { ok: false, deactivated: true };
-        }
-
-        // Reject standard Public User accounts trying to sign into Administrator Access
-        if (portalIntentRef.current === 'admin' && resolvedUser.role !== 'admin') {
-          await forceLocalSignOut(
-            'This account is registered as a Public User and cannot access Administrator controls.'
-          );
-          return { ok: false, roleMismatch: true };
-        }
-
-        setPortalIntent(null);
-        setAuthError('');
-        setUserProfile(resolvedUser);
-        if (res?.linkedSubscriber) {
-          setSubscriber(res.linkedSubscriber);
-        }
-        setRoleReady(true);
-        return { ok: true, user: resolvedUser, linkedSubscriber: res?.linkedSubscriber };
-      } catch (err) {
-        if (err?.status === 403) {
-          await forceLocalSignOut(
-            err?.message || 'Access denied: this account is deactivated or unauthorized.'
-          );
-          return { ok: false, error: err?.message };
-        }
-        await forceLocalSignOut(
-          err?.message || 'Unable to verify server authentication session. Please try again.'
-        );
-        return { ok: false, error: err?.message };
-      }
+      syncInFlightRef.current = { uid: fbUser.uid, promise };
+      return promise;
     },
-    [forceLocalSignOut, refreshBootstrapStatus, setPortalIntent]
+    [forceLocalSignOut]
   );
 
   useEffect(() => {
@@ -221,6 +178,7 @@ export function AuthProvider({ children }) {
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
+        syncInFlightRef.current = { uid: null, promise: null };
         setFirebaseUser(null);
         setUserProfile(null);
         setSubscriberToken(null);
@@ -228,7 +186,7 @@ export function AuthProvider({ children }) {
         setSubscriber(null);
         setAdminAuthStatus(null);
         setWelcomeBanner(null);
-        setRoleReady(false);
+        setSessionReady(false);
         previousStatusRef.current = 'unauthenticated';
         setAuthStatus('unauthenticated');
         return;
@@ -238,7 +196,7 @@ export function AuthProvider({ children }) {
 
       if (!fbUser.emailVerified) {
         setUserProfile(null);
-        setRoleReady(false);
+        setSessionReady(false);
         previousStatusRef.current = 'unverified';
         setAuthStatus('unverified');
         return;
@@ -254,16 +212,15 @@ export function AuthProvider({ children }) {
       setAuthStatus('authenticated');
 
       if (wasNotAuthed) {
-        const resolvedRole = syncResult.user?.role === 'admin' ? 'admin' : 'user';
         setWelcomeBanner({
           name:
             syncResult.user?.displayName ||
             fbUser.displayName ||
             (fbUser.email ? fbUser.email.split('@')[0] : 'User'),
           email: fbUser.email || '',
+          role: syncResult.user?.role || 'user',
           photoURL: fbUser.photoURL || null,
           providerId: fbUser.providerData?.[0]?.providerId || 'password',
-          role: resolvedRole,
         });
       }
 
@@ -274,10 +231,14 @@ export function AuthProvider({ children }) {
   }, [syncBackendSession]);
 
   const refreshAuthStatus = useCallback(async () => {
-    if (authStatus !== 'authenticated' || !roleReady) return;
+    if (authStatus !== 'authenticated' || !sessionReady) return;
     try {
       const authRes = await api.getSmsAuthStatus(activeAuthToken).catch(() => null);
-      if (authRes?.admin) setAdminAuthStatus(authRes.admin);
+      if (isAdmin && authRes?.admin) {
+        setAdminAuthStatus(authRes.admin);
+      } else {
+        setAdminAuthStatus(null);
+      }
       if (subscriberToken) {
         const prof = await api.getSmsProfile(subscriberToken).catch(() => null);
         if (prof?.subscriber) {
@@ -295,20 +256,21 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore transient auth check errors
     }
-  }, [authStatus, roleReady, activeAuthToken, subscriberToken, firebaseUser]);
+  }, [authStatus, sessionReady, activeAuthToken, subscriberToken, firebaseUser, isAdmin]);
 
   useEffect(() => {
     refreshAuthStatus();
   }, [refreshAuthStatus]);
 
   const handleLoginEmail = useCallback(
-    async (email, password, rememberMe = true, portal = 'user') => {
+    async (email, password, rememberMe = true) => {
+      completeLogoutTransition();
       setAuthError('');
-      setPortalIntent(portal);
       try {
         const user = await loginWithEmail(email, password, rememberMe);
         setFirebaseUser(user);
         if (!user.emailVerified) {
+          previousStatusRef.current = 'unverified';
           setAuthStatus('unverified');
           return { ok: true, emailVerified: false, user };
         }
@@ -316,35 +278,28 @@ export function AuthProvider({ children }) {
         if (!syncRes?.ok) {
           return {
             ok: false,
-            error:
-              syncRes?.error ||
-              (syncRes?.roleMismatch
-                ? 'This account is registered as a Public User and cannot access Administrator controls.'
-                : 'Sign-in rejected by access control.'),
+            error: syncRes?.error || 'Sign-in rejected by server validation.',
           };
         }
+        previousStatusRef.current = 'authenticated';
         setAuthStatus('authenticated');
-        return { ok: true, emailVerified: true, user, role: syncRes.user?.role };
+        return { ok: true, emailVerified: true, user, profile: syncRes.user };
       } catch (err) {
-        setPortalIntent(null);
         return { ok: false, error: mapFirebaseAuthError(err), code: err?.code };
       }
     },
-    [setPortalIntent, syncBackendSession]
+    [completeLogoutTransition, syncBackendSession]
   );
 
   const handleRegisterEmail = useCallback(
-    async (fullName, email, password, options = {}) => {
-      const portal = options?.isBootstrapAdmin ? 'admin-bootstrap' : 'user';
-      pendingBootstrapSecretRef.current = options?.isBootstrapAdmin
-        ? String(options?.bootstrapSecret || '')
-        : '';
+    async (fullName, email, password) => {
+      completeLogoutTransition();
       setAuthError('');
-      setPortalIntent(portal);
       try {
         const user = await registerWithEmail(fullName, email, password);
         setFirebaseUser(user);
         if (!user.emailVerified) {
+          previousStatusRef.current = 'unverified';
           setAuthStatus('unverified');
           return { ok: true, emailVerified: false, user };
         }
@@ -352,27 +307,25 @@ export function AuthProvider({ children }) {
         if (!syncRes?.ok) {
           return { ok: false, error: syncRes?.error || 'Account initialization failed.' };
         }
+        previousStatusRef.current = 'authenticated';
         setAuthStatus('authenticated');
-        return { ok: true, emailVerified: true, user, role: syncRes.user?.role };
+        return { ok: true, emailVerified: true, user, profile: syncRes.user };
       } catch (err) {
-        pendingBootstrapSecretRef.current = '';
-        setPortalIntent(null);
         return { ok: false, error: mapFirebaseAuthError(err), code: err?.code };
       }
     },
-    [setPortalIntent, syncBackendSession]
+    [completeLogoutTransition, syncBackendSession]
   );
 
   const handleLoginGoogle = useCallback(
-    async (rememberMe = true, portal = 'user', bootstrapSecret = '') => {
+    async (rememberMe = true) => {
+      completeLogoutTransition();
       setAuthError('');
-      pendingBootstrapSecretRef.current =
-        portal === 'admin-bootstrap' ? String(bootstrapSecret || '') : '';
-      setPortalIntent(portal);
       try {
         const user = await loginWithGoogle(rememberMe);
         setFirebaseUser(user);
         if (!user.emailVerified) {
+          previousStatusRef.current = 'unverified';
           setAuthStatus('unverified');
           return { ok: true, emailVerified: false, user };
         }
@@ -380,39 +333,17 @@ export function AuthProvider({ children }) {
         if (!syncRes?.ok) {
           return {
             ok: false,
-            error:
-              syncRes?.error ||
-              (syncRes?.roleMismatch
-                ? 'This account is registered as a Public User and cannot access Administrator controls.'
-                : 'Google sign-in rejected by access control.'),
+            error: syncRes?.error || 'Google sign-in could not be verified.',
           };
         }
+        previousStatusRef.current = 'authenticated';
         setAuthStatus('authenticated');
-        return { ok: true, emailVerified: true, user, role: syncRes.user?.role };
+        return { ok: true, emailVerified: true, user, profile: syncRes.user };
       } catch (err) {
-        pendingBootstrapSecretRef.current = '';
-        setPortalIntent(null);
         return { ok: false, error: mapFirebaseAuthError(err), code: err?.code };
       }
     },
-    [setPortalIntent, syncBackendSession]
-  );
-
-  const handleBootstrapInitialAdmin = useCallback(
-    async (secret = '') => {
-      try {
-        const res = await api.bootstrapInitialAdmin(secret);
-        if (res?.user) {
-          setUserProfile(res.user);
-          setRoleReady(true);
-        }
-        await refreshBootstrapStatus();
-        return { ok: true, user: res?.user };
-      } catch (err) {
-        return { ok: false, error: err?.message || 'Admin bootstrap failed.' };
-      }
-    },
-    [refreshBootstrapStatus]
+    [completeLogoutTransition, syncBackendSession]
   );
 
   const handleSendPasswordReset = useCallback(async (email) => {
@@ -439,20 +370,23 @@ export function AuthProvider({ children }) {
       if (!updated) {
         return { ok: false, verified: false, error: 'Session expired. Please sign in again.' };
       }
-      setFirebaseUser({ ...updated });
+      setFirebaseUser(updated);
+      setUserRevision((n) => n + 1);
       if (updated.emailVerified) {
         const syncRes = await syncBackendSession(updated);
         if (!syncRes?.ok) {
           return {
             ok: false,
             verified: true,
-            error: syncRes?.error || 'Unable to verify permissions after email verification.',
+            error: syncRes?.error || 'Unable to verify session after email confirmation.',
           };
         }
+        previousStatusRef.current = 'authenticated';
         setAuthStatus('authenticated');
         syncUserProfileToFirestore(updated).catch(() => null);
-        return { ok: true, verified: true, user: updated, role: syncRes.user?.role };
+        return { ok: true, verified: true, user: updated, profile: syncRes.user };
       }
+      previousStatusRef.current = 'unverified';
       setAuthStatus('unverified');
       return {
         ok: true,
@@ -468,7 +402,8 @@ export function AuthProvider({ children }) {
   const handleUpdateDisplayName = useCallback(async (displayName) => {
     const updated = await updateFirebaseDisplayName(displayName);
     if (updated) {
-      setFirebaseUser({ ...updated });
+      setFirebaseUser(updated);
+      setUserRevision((n) => n + 1);
       const me = await api.updateAuthMe({ displayName }).catch(() => null);
       if (me?.user) setUserProfile(me.user);
       syncUserProfileToFirestore(updated, displayName).catch(() => null);
@@ -486,31 +421,49 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // Begin non-authenticated visual transition while IMMEDIATELY invalidating session/tokens
+    setLogoutTransitioning(true);
+    if (logoutFailSafeTimerRef.current) {
+      window.clearTimeout(logoutFailSafeTimerRef.current);
+    }
+    logoutFailSafeTimerRef.current = window.setTimeout(() => {
+      setLogoutTransitioning(false);
+      logoutFailSafeTimerRef.current = null;
+    }, 1850);
+
     const tokens = [subscriberToken, adminToken].filter(Boolean);
-    await Promise.all(tokens.map((t) => api.logoutSmsSession(t).catch(() => null)));
     setAuthError('');
-    await forceLocalSignOut('');
+    await Promise.all([
+      ...tokens.map((t) => api.logoutSmsSession(t).catch(() => null)),
+      forceLocalSignOut(''),
+    ]);
   }, [subscriberToken, adminToken, forceLocalSignOut]);
+
+  useEffect(() => {
+    return () => {
+      if (logoutFailSafeTimerRef.current) {
+        window.clearTimeout(logoutFailSafeTimerRef.current);
+      }
+    };
+  }, []);
 
   const dismissWelcomeBanner = useCallback(() => {
     setWelcomeBanner(null);
   }, []);
 
   const value = {
-    // Firebase Auth & RBAC
+    // Unified Firebase Authentication + Backend RBAC Role
     firebaseUser,
     userProfile,
     userRole,
-    isAdmin: userRole === 'admin',
-    roleReady,
+    isAdmin,
+    isUser,
+    roleReady: sessionReady,
+    sessionReady,
     authStatus,
     authError,
     clearAuthError,
-    isFirebaseAuthenticated: authStatus === 'authenticated' && roleReady && Boolean(userProfile),
-    bootstrapStatus,
-    refreshBootstrapStatus,
-    bootstrapInitialAdmin: handleBootstrapInitialAdmin,
-    setPortalIntent,
+    isFirebaseAuthenticated,
     welcomeBanner,
     dismissWelcomeBanner,
     loginEmail: handleLoginEmail,
@@ -522,7 +475,7 @@ export function AuthProvider({ children }) {
     updateDisplayName: handleUpdateDisplayName,
     changePassword: handleChangePassword,
 
-    // SMS / Operator Session
+    // SMS / Gateway Session
     subscriberToken,
     setSubscriberToken,
     adminToken,
@@ -533,10 +486,11 @@ export function AuthProvider({ children }) {
     setAdminAuthStatus,
     activeAuthToken,
     authRole,
-    isAuthenticated:
-      (authStatus === 'authenticated' && roleReady) || Boolean(activeAuthToken),
+    isAuthenticated: isFirebaseAuthenticated || Boolean(activeAuthToken),
     refreshAuthStatus,
     logout,
+    logoutTransitioning,
+    completeLogoutTransition,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

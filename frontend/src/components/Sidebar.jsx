@@ -2,94 +2,153 @@ import React, { useState, useEffect } from 'react';
 import {
   Waves,
   LayoutDashboard,
-  Map,
+  Radar,
+  Activity,
+  Gauge,
   MapPin,
+  Layers,
   Building2,
   Sliders,
-  Satellite,
-  Flame,
-  History,
-  LifeBuoy,
-  ShieldAlert,
+  Siren,
   MessageSquare,
+  FileWarning,
   Bot,
-  Server,
-  Users,
   Settings,
+  User,
   ChevronLeft,
   ChevronRight,
   X,
   LogOut,
-  LogIn,
-  ShieldCheck,
-  UserCheck,
+  Radio,
+  Wrench,
+  Users,
+  Compass,
+  Navigation,
+  Search,
+  Megaphone,
+  BellRing,
+  AlertOctagon,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export const SIDEBAR_NAV_GROUPS = [
+export const ADMIN_SIDEBAR_GROUPS = [
   {
-    id: 'dashboard-group',
-    label: 'DASHBOARD',
+    id: 'admin-core-group',
+    label: 'CORE OPERATIONS',
     items: [
-      { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-      { id: 'map', label: 'Global Flood Map', icon: Map },
+      { id: 'admin-overview', label: 'Admin Overview', icon: LayoutDashboard },
+      { id: 'sensor-monitoring', label: 'Sensor Data Monitoring', icon: Radio },
+      { id: 'sensor-management', label: 'Sensor Management', icon: Wrench },
+      { id: 'flood-intelligence', label: 'Flood Intelligence', icon: Radar },
+      { id: 'live-monitoring', label: 'Live Monitoring', icon: Activity },
+      { id: 'risk-assessment', label: 'Risk Assessment', icon: Gauge },
     ],
   },
   {
-    id: 'intelligence-group',
-    label: 'FLOOD INTELLIGENCE',
+    id: 'admin-spatial-group',
+    label: 'SPATIAL & SIMULATION',
     items: [
-      { id: 'livelocation', label: 'Live Location & Maps', icon: MapPin },
-      { id: 'twin', label: '3D City Digital Twin', icon: Building2 },
-      { id: 'whatif', label: 'What-If Simulator', icon: Sliders },
-      { id: 'satellite', label: 'Satellite Flood Detection', icon: Satellite },
-      { id: 'hotspots', label: 'Flood Hotspots', icon: Flame },
+      { id: 'google-maps', label: 'Google Maps', icon: MapPin },
+      { id: '3d-simulation', label: '3D Simulation', icon: Layers },
+      { id: 'digital-twin', label: 'City Digital Twin', icon: Building2 },
+      { id: 'what-if', label: 'What-If Simulator', icon: Sliders },
     ],
   },
   {
-    id: 'monitoring-group',
-    label: 'MONITORING',
+    id: 'admin-alerts-group',
+    label: 'ALERTS & MODERATION',
     items: [
-      { id: 'history', label: 'Historical Records', icon: History },
-      { id: 'emergency', label: 'Emergency Safe Routes', icon: LifeBuoy },
+      { id: 'emergency-alerts', label: 'Emergency Alerts', icon: Siren, hasPendingBadge: true },
+      { id: 'sms-settings', label: 'SMS Management', icon: MessageSquare },
+      {
+        id: 'public-reports',
+        label: 'Public Reports',
+        icon: FileWarning,
+        hasPendingReportsBadge: true,
+      },
     ],
   },
   {
-    id: 'alerts-group',
-    label: 'ALERT MANAGEMENT',
+    id: 'admin-system-group',
+    label: 'GOVERNANCE & SYSTEM',
     items: [
-      { id: 'alerts', label: 'Emergency Flood Alerts', icon: ShieldAlert, hasPendingBadge: true },
-      { id: 'sms', label: 'SMS Alert Settings', icon: MessageSquare },
-    ],
-  },
-  {
-    id: 'ai-group',
-    label: 'AI & ANALYTICS',
-    items: [
-      { id: 'assistant', label: 'Gemini AI Assistant', icon: Bot },
-      { id: 'admin', label: 'Command Centre', icon: Server },
-    ],
-  },
-  {
-    id: 'community-group',
-    label: 'COMMUNITY',
-    items: [
-      { id: 'community', label: 'Citizen Reports', icon: Users },
-    ],
-  },
-  {
-    id: 'settings-group',
-    label: 'SETTINGS',
-    items: [
-      { id: 'settings', label: 'Appearance & Theme', icon: Settings },
+      { id: 'user-management', label: 'User Management', icon: Users },
+      { id: 'ai-assistant', label: 'AI and Analytics', icon: Bot },
+      { id: 'settings', label: 'System Settings', icon: Settings },
+      { id: 'my-profile', label: 'Admin Profile', icon: User },
     ],
   },
 ];
 
-export const TAB_TITLE_MAP = SIDEBAR_NAV_GROUPS.flatMap((g) => g.items).reduce((acc, item) => {
-  acc[item.id] = item.label;
-  return acc;
-}, {});
+export const USER_SIDEBAR_GROUPS = [
+  {
+    id: 'user-portal-group',
+    label: 'PUBLIC FLOOD PORTAL',
+    items: [
+      { id: 'user-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
+      { id: 'live-map', label: 'Live Flood Map', icon: Compass },
+      { id: 'my-location', label: 'My Location Assessment', icon: Navigation },
+      { id: 'location-search', label: 'Location Search', icon: Search },
+    ],
+  },
+  {
+    id: 'user-alerts-group',
+    label: 'ALERTS & PERSONAL SMS',
+    items: [
+      { id: 'public-advisories', label: 'Public Advisories', icon: Megaphone },
+      { id: 'emergency-notifications', label: 'Emergency Notifications', icon: BellRing },
+      { id: 'my-sms', label: 'My SMS Settings', icon: MessageSquare },
+    ],
+  },
+  {
+    id: 'user-community-group',
+    label: 'COMMUNITY & SAFETY',
+    items: [
+      { id: 'report-flooding', label: 'Report Flooding', icon: AlertOctagon },
+      { id: 'my-reports', label: 'My Reports', icon: ClipboardList },
+      { id: 'ai-safety', label: 'AI Safety Assistant', icon: Bot },
+    ],
+  },
+  {
+    id: 'user-account-group',
+    label: 'ACCOUNT & PREFERENCES',
+    items: [
+      { id: 'my-profile', label: 'My Profile', icon: User },
+      { id: 'settings', label: 'Settings', icon: Settings },
+    ],
+  },
+];
+
+export const ADMIN_VALID_TABS = new Set(
+  ADMIN_SIDEBAR_GROUPS.flatMap((g) => g.items.map((item) => item.id))
+);
+
+export const USER_VALID_TABS = new Set(
+  USER_SIDEBAR_GROUPS.flatMap((g) => g.items.map((item) => item.id))
+);
+
+export const SIDEBAR_NAV_GROUPS = ADMIN_SIDEBAR_GROUPS;
+
+export const SIDEBAR_VALID_TABS = new Set([
+  ...ADMIN_VALID_TABS,
+  ...USER_VALID_TABS,
+]);
+
+export const TAB_TITLE_MAP = [...ADMIN_SIDEBAR_GROUPS, ...USER_SIDEBAR_GROUPS]
+  .flatMap((g) => g.items)
+  .reduce((acc, item) => {
+    acc[item.id] = item.label;
+    return acc;
+  }, {});
+
+export function getSidebarGroupsForRole(isAdmin) {
+  return isAdmin ? ADMIN_SIDEBAR_GROUPS : USER_SIDEBAR_GROUPS;
+}
+
+export function getDefaultTabForRole(isAdmin) {
+  return isAdmin ? 'admin-overview' : 'user-dashboard';
+}
 
 export default function Sidebar({
   activeTab,
@@ -99,24 +158,21 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
   pendingAlertsCount = 0,
+  pendingReportsCount = 0,
+  isAdmin: isAdminProp,
 }) {
-  const {
-    firebaseUser,
-    userProfile,
-    isFirebaseAuthenticated,
-    authRole,
-    subscriber,
-    isAuthenticated,
-    logout,
-  } = useAuth();
+  const { firebaseUser, userProfile, subscriber, logout, isAdmin: authIsAdmin } = useAuth();
+  const isAdmin = typeof isAdminProp === 'boolean' ? isAdminProp : Boolean(authIsAdmin);
+  const navGroups = getSidebarGroupsForRole(isAdmin);
+  const defaultTab = getDefaultTabForRole(isAdmin);
   const [avatarError, setAvatarError] = useState(false);
 
   const photoUrl = userProfile?.photoURL || firebaseUser?.photoURL || '';
   const displayName =
     userProfile?.displayName ||
     firebaseUser?.displayName ||
-    (authRole === 'admin' ? 'Control Room Admin' : subscriber?.name) ||
-    (firebaseUser?.email ? firebaseUser.email.split('@')[0] : 'Guest Observer');
+    subscriber?.name ||
+    (firebaseUser?.email ? firebaseUser.email.split('@')[0] : 'Urban Flood User');
   const email = userProfile?.email || firebaseUser?.email || '';
   const initials =
     String(displayName)
@@ -130,14 +186,15 @@ export default function Sidebar({
     setAvatarError(false);
   }, [photoUrl]);
 
-  const handleNavClick = (tabId) => {
+  const handleNavClick = (tabId, event) => {
+    event?.currentTarget?.blur?.();
     onSelectTab(tabId);
     onCloseMobile?.();
   };
 
   const handleLogout = async () => {
-    await logout();
     onCloseMobile?.();
+    await logout();
   };
 
   const renderSidebarBody = (isMobileDrawer = false) => {
@@ -147,7 +204,7 @@ export default function Sidebar({
       <div
         className="sidebar-shell"
         style={{
-          width: isMobileDrawer ? '272px' : isCompact ? '74px' : '260px',
+          width: isMobileDrawer ? '276px' : isCompact ? '74px' : '264px',
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
@@ -175,7 +232,7 @@ export default function Sidebar({
         >
           <button
             type="button"
-            onClick={() => handleNavClick('dashboard')}
+            onClick={() => handleNavClick(defaultTab)}
             title="Urban Flood Early Warning System"
             style={{
               display: 'flex',
@@ -219,13 +276,13 @@ export default function Sidebar({
                 <div
                   style={{
                     fontSize: '0.66rem',
-                    fontWeight: '700',
-                    color: 'var(--accent-text)',
+                    fontWeight: '800',
+                    color: isAdmin ? '#fbbf24' : 'var(--accent-text)',
                     letterSpacing: '0.06em',
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  EARLY WARNING
+                  {isAdmin ? 'ADMIN CONTROL PANEL' : 'PUBLIC SAFETY PORTAL'}
                 </div>
               </div>
             )}
@@ -275,7 +332,7 @@ export default function Sidebar({
 
         {/* Categorized Scrollable Navigation */}
         <nav
-          aria-label="Primary Sidebar Navigation"
+          aria-label="Primary Navigation"
           className="sidebar-scroll"
           style={{
             flex: 1,
@@ -287,7 +344,7 @@ export default function Sidebar({
             gap: '14px',
           }}
         >
-          {SIDEBAR_NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.id}>
               {!isCompact && (
                 <div
@@ -308,36 +365,26 @@ export default function Sidebar({
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const showBadge = item.hasPendingBadge && pendingAlertsCount > 0;
+                  const badgeValue = item.hasPendingBadge
+                    ? pendingAlertsCount
+                    : item.hasPendingReportsBadge
+                    ? pendingReportsCount
+                    : 0;
+                  const showBadge = badgeValue > 0;
+                  const isAlertBadge = Boolean(item.hasPendingBadge);
 
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => handleNavClick(item.id)}
-                      title={isCompact ? `${item.label}${showBadge ? ` (${pendingAlertsCount} pending)` : ''}` : undefined}
+                      onClick={(e) => handleNavClick(item.id, e)}
+                      title={isCompact ? `${item.label}${showBadge ? ` (${badgeValue})` : ''}` : undefined}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`sidebar-nav-item ${isActive ? 'active' : ''}`}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: isCompact ? 'center' : 'space-between',
-                        gap: '10px',
-                        padding: isCompact ? '10px 8px' : '9px 11px',
-                        borderRadius: '10px',
-                        background: isActive ? 'var(--accent-soft)' : 'transparent',
-                        border: isActive
-                          ? '1px solid var(--accent-primary)'
-                          : '1px solid transparent',
-                        color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
-                        fontWeight: isActive ? '800' : '600',
-                        fontSize: '0.8rem',
-                        boxShadow: isActive ? '0 0 14px var(--accent-glow)' : 'none',
-                        transition: 'all 0.16s ease',
-                        position: 'relative',
-                        textAlign: 'left',
-                      }}
+                      data-nav-id={item.id}
+                      data-active={isActive ? 'true' : 'false'}
+                      className={`sidebar-nav-item ${isActive ? 'sidebar-nav-item--active active' : ''} ${
+                        isCompact ? 'sidebar-nav-item--compact' : ''
+                      }`}
                     >
                       <span
                         style={{
@@ -349,13 +396,13 @@ export default function Sidebar({
                       >
                         <Icon
                           size={17}
+                          className="sidebar-nav-icon"
                           style={{
                             flexShrink: 0,
-                            color: showBadge && !isActive
-                              ? 'var(--risk-critical)'
-                              : isActive
-                              ? 'var(--accent-text)'
-                              : 'var(--text-secondary)',
+                            color:
+                              showBadge && isAlertBadge && !isActive
+                                ? 'var(--risk-critical)'
+                                : undefined,
                           }}
                         />
                         {!isCompact && (
@@ -382,18 +429,18 @@ export default function Sidebar({
                             height: isCompact ? '17px' : '20px',
                             padding: isCompact ? '0 4px' : '0 6px',
                             borderRadius: '9999px',
-                            background: '#dc2626',
+                            background: isAlertBadge ? '#dc2626' : 'var(--risk-moderate)',
                             color: '#ffffff',
                             fontSize: '0.68rem',
                             fontWeight: '900',
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            boxShadow: '0 0 10px rgba(239, 68, 68, 0.55)',
+                            boxShadow: isAlertBadge ? '0 0 10px rgba(239, 68, 68, 0.55)' : 'none',
                             flexShrink: 0,
                           }}
                         >
-                          {pendingAlertsCount}
+                          {badgeValue}
                         </span>
                       )}
                     </button>
@@ -416,24 +463,16 @@ export default function Sidebar({
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => handleNavClick('sms')}
-                title={
-                  isFirebaseAuthenticated
-                    ? `${displayName}${email ? ` (${email})` : ''}${subscriber?.maskedPhone ? ` • ${subscriber.maskedPhone}` : ''}`
-                    : authRole === 'admin'
-                    ? 'Operator Admin Authenticated'
-                    : subscriber
-                    ? `${subscriber.maskedPhone} (${subscriber.verified ? 'Verified' : 'Unverified'})`
-                    : 'Guest Observer — Sign In'
-                }
+                onClick={() => handleNavClick('my-profile')}
+                title={`${displayName}${email ? ` (${email})` : ''}`}
                 style={{
                   width: '38px',
                   height: '38px',
                   borderRadius: '10px',
                   overflow: 'hidden',
-                  background: isAuthenticated ? 'var(--accent-soft)' : 'var(--glass-bg)',
-                  border: `1px solid ${isAuthenticated ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                  color: isAuthenticated ? 'var(--accent-text)' : 'var(--text-secondary)',
+                  background: 'var(--accent-soft)',
+                  border: '1px solid var(--accent-primary)',
+                  color: 'var(--accent-text)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -449,50 +488,53 @@ export default function Sidebar({
                     onError={() => setAvatarError(true)}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
-                ) : isFirebaseAuthenticated ? (
-                  <span>{initials}</span>
-                ) : authRole === 'admin' ? (
-                  <ShieldCheck size={17} />
-                ) : subscriber ? (
-                  <UserCheck size={17} />
                 ) : (
-                  <LogIn size={17} />
+                  <span>{initials}</span>
                 )}
               </button>
-              {isAuthenticated && (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Log out"
-                  aria-label="Log out"
-                  style={{
-                    width: '38px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    background: 'var(--risk-critical-bg)',
-                    border: '1px solid rgba(239, 68, 68, 0.4)',
-                    color: 'var(--risk-critical)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <LogOut size={14} />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Logout"
+                aria-label="Logout"
+                style={{
+                  width: '38px',
+                  height: '32px',
+                  borderRadius: '8px',
+                  background: 'var(--risk-critical-bg)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: 'var(--risk-critical)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <LogOut size={14} />
+              </button>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => handleNavClick('my-profile')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  textAlign: 'left',
+                  padding: '4px',
+                  borderRadius: '8px',
+                }}
+              >
                 <div
                   style={{
                     width: '36px',
                     height: '36px',
                     borderRadius: '10px',
                     overflow: 'hidden',
-                    background: isAuthenticated ? 'var(--accent-soft)' : 'var(--glass-bg)',
-                    border: `1px solid ${isAuthenticated ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                    color: isAuthenticated ? 'var(--accent-text)' : 'var(--text-secondary)',
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--accent-primary)',
+                    color: 'var(--accent-text)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -509,14 +551,8 @@ export default function Sidebar({
                       onError={() => setAvatarError(true)}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
-                  ) : isFirebaseAuthenticated ? (
-                    <span>{initials}</span>
-                  ) : authRole === 'admin' ? (
-                    <ShieldCheck size={16} />
-                  ) : subscriber ? (
-                    <UserCheck size={16} />
                   ) : (
-                    <LogIn size={16} />
+                    <span>{initials}</span>
                   )}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
@@ -533,23 +569,19 @@ export default function Sidebar({
                     {displayName}
                   </div>
                   <div
-                    className="tabular-nums"
                     style={{
-                      fontSize: '0.68rem',
-                      color: isAuthenticated ? 'var(--accent-text)' : 'var(--text-muted)',
+                      fontSize: '0.67rem',
+                      color: 'var(--accent-text)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {authRole === 'admin'
-                      ? 'Operator Admin • Gateway Ready'
-                      : subscriber?.maskedPhone
-                      ? `${subscriber.maskedPhone} • ${subscriber.verified ? 'SMS Verified' : 'SMS Unverified'}`
-                      : email || 'Verified Account'}
+                    {email || 'Verified Account'}
                   </div>
-                  {email && (authRole === 'admin' || subscriber?.maskedPhone) && (
+                  {subscriber?.maskedPhone && (
                     <div
+                      className="tabular-nums"
                       style={{
                         fontSize: '0.64rem',
                         color: 'var(--text-muted)',
@@ -558,46 +590,34 @@ export default function Sidebar({
                         textOverflow: 'ellipsis',
                       }}
                     >
-                      {email}
+                      SMS: {subscriber.maskedPhone}
                     </div>
                   )}
                 </div>
-              </div>
+              </button>
 
-              {isAuthenticated ? (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  style={{
-                    width: '100%',
-                    padding: '7px 10px',
-                    borderRadius: '8px',
-                    background: 'var(--risk-critical-bg)',
-                    border: '1px solid rgba(239, 68, 68, 0.35)',
-                    color: 'var(--risk-critical)',
-                    fontSize: '0.74rem',
-                    fontWeight: '800',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <LogOut size={13} />
-                  Log Out
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('sms')}
-                  className="glass-btn-secondary"
-                  style={{ width: '100%', padding: '7px 10px', fontSize: '0.74rem', whiteSpace: 'nowrap' }}
-                >
-                  <LogIn size={13} />
-                  Register / Sign In
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                style={{
+                  width: '100%',
+                  padding: '7px 10px',
+                  borderRadius: '8px',
+                  background: 'var(--risk-critical-bg)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: 'var(--risk-critical)',
+                  fontSize: '0.74rem',
+                  fontWeight: '800',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <LogOut size={13} />
+                Logout
+              </button>
             </div>
           )}
         </div>
@@ -607,12 +627,10 @@ export default function Sidebar({
 
   return (
     <>
-      {/* Desktop Sticky Sidebar */}
-      <aside className="desktop-sidebar-wrapper" aria-label="Sidebar">
+      <aside className="desktop-sidebar-wrapper" aria-label="Unified Platform Sidebar">
         {renderSidebarBody(false)}
       </aside>
 
-      {/* Mobile Slide-Over Drawer */}
       {mobileOpen && (
         <div
           className="mobile-sidebar-backdrop"

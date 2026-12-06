@@ -30,17 +30,16 @@ const USER_PROMPT_SUGGESTIONS = [
 
 export default function GeminiAiAssistantView({
   selectedLocation = null,
-  mode = 'user',
+  isAdmin = false,
 }) {
-  const isAdminMode = mode === 'admin';
-  const suggestions = isAdminMode ? ADMIN_PROMPT_SUGGESTIONS : USER_PROMPT_SUGGESTIONS;
+  const suggestions = isAdmin ? ADMIN_PROMPT_SUGGESTIONS : USER_PROMPT_SUGGESTIONS;
 
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: isAdminMode
-        ? 'Greetings Administrator. I am your Gemini-powered Urban Flood Intelligence & Analytics Assistant connected to live hydrological sensors, predictive risk engines, Open-Meteo feeds, and 3D digital twin telemetry.'
-        : 'Hello. I am your Urban Flood Safety Assistant. Ask me about local flood risk advisories, safe evacuation precautions, affected roads, or how to report flooding in your neighborhood.',
+      text: isAdmin
+        ? 'Hello! I am your Urban Flood AI & Analytics Assistant connected to live hydrological sensors, predictive risk engines, weather telemetry, community reports, and 3D city digital twin diagnostics. Ask me anything below.'
+        : 'Hello! I am your Urban Flood AI Safety Assistant. Ask me about live neighborhood flood risks, road safety advisories, emergency precautions, or verifying your SMS alerts.',
       timestamp: new Date().toLocaleTimeString(),
     },
   ]);
@@ -139,9 +138,9 @@ export default function GeminiAiAssistantView({
           </div>
           <div>
             <div style={{ fontSize: '1.02rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {isAdminMode ? 'AI & ANALYTICS COMMAND ASSISTANT' : 'AI FLOOD SAFETY ASSISTANT'}
+              URBAN FLOOD AI & ANALYTICS ASSISTANT
               <span style={{ fontSize: '0.68rem', background: 'var(--accent-soft)', color: 'var(--accent-text)', padding: '2px 8px', borderRadius: '6px', border: '1px solid var(--accent-primary)', fontWeight: '700' }}>
-                {isAdminMode ? 'ADMIN TELEMETRY REASONING' : 'PUBLIC SAFETY MODE'}
+                LIVE TELEMETRY REASONING
               </span>
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>

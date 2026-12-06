@@ -189,9 +189,16 @@ export function mapFirebaseAuthError(error) {
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
       return 'Invalid email or password. Please check your credentials and try again.';
+    case 'auth/missing-password':
+      return 'Please enter your password before signing in.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Try signing in or resetting your password.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method. Sign in with your original method.';
+    case 'auth/credential-already-in-use':
+      return 'These credentials are already linked to another account.';
     case 'auth/weak-password':
       return 'Password is too weak. Use at least 8 characters with letters and numbers.';
     case 'auth/too-many-requests':
@@ -210,6 +217,11 @@ export function mapFirebaseAuthError(error) {
       return `This domain (${window.location.hostname}) is not authorized for Firebase OAuth yet. Add it under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
     case 'auth/requires-recent-login':
       return 'For security, please sign in again before updating this setting.';
+    case 'auth/expired-action-code':
+      return 'This verification or password reset link has expired. Please request a fresh email link.';
+    case 'auth/invalid-action-code':
+    case 'auth/user-mismatch':
+      return 'This verification or reset link is invalid or does not match the signed-in account.';
     default:
       return error?.message || 'Authentication failed. Please try again.';
   }
@@ -231,6 +243,7 @@ export async function loginWithEmail(email, password, rememberMe = true) {
     rememberMe ? browserLocalPersistence : browserSessionPersistence
   );
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  await cred.user.getIdToken(true).catch(() => null);
   return cred.user;
 }
 
@@ -251,6 +264,7 @@ export async function loginWithGoogle(rememberMe = true) {
     rememberMe ? browserLocalPersistence : browserSessionPersistence
   );
   const cred = await signInWithPopup(auth, googleProvider);
+  await cred.user.getIdToken(true).catch(() => null);
   return cred.user;
 }
 

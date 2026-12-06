@@ -75,23 +75,10 @@ export default function AdminOverviewView({ onNavigateTab }) {
             }}
           >
             <LayoutDashboard size={22} style={{ color: 'var(--accent-text)' }} />
-            <span>ADMINISTRATOR COMMAND OVERVIEW</span>
-            <span
-              style={{
-                fontSize: '0.66rem',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                background: 'rgba(245, 158, 11, 0.16)',
-                border: '1px solid rgba(245, 158, 11, 0.45)',
-                color: '#fbbf24',
-                fontWeight: '900',
-              }}
-            >
-              ADMIN CONTROL
-            </span>
+            <span>COMMAND & ANALYTICS OVERVIEW</span>
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Real-time operational metrics across hydrological stations, emergency SMS approvals, user accounts, and citizen reports.
+            Real-time operational metrics across hydrological stations, emergency SMS approvals, registered accounts, and citizen reports.
           </div>
         </div>
 
@@ -307,9 +294,9 @@ export default function AdminOverviewView({ onNavigateTab }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
             {[
               { tab: 'emergency-alerts', title: 'Emergency Alerts', sub: 'Approve or broadcast SMS' },
-              { tab: 'user-management', title: 'User Management', sub: 'Roles & account status' },
+              { tab: 'user-management', title: 'User Directory', sub: 'Accounts & audit logs' },
               { tab: 'public-reports', title: 'Public Reports', sub: `${reports.pending} waiting review` },
-              { tab: 'system-settings', title: 'System Settings', sub: 'Thresholds & maintenance' },
+              { tab: 'settings', title: 'Settings', sub: 'Thresholds & theme' },
             ].map((act) => (
               <button
                 key={act.tab}

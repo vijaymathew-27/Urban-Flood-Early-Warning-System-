@@ -29,6 +29,7 @@ export default function RiskMapPage({
   isSyncingWeather = false,
   lastUpdated = null,
   dashboardSummary = null,
+  canSimulate = true,
 }) {
   const [currentLoc, setCurrentLoc] = useState(selectedLocation || null);
   const [locWeather, setLocWeather] = useState(null);
@@ -232,7 +233,7 @@ export default function RiskMapPage({
           )}
 
           {/* Viva Scenarios Demonstration Trigger */}
-          {onOpenSimulation && (
+          {canSimulate && onOpenSimulation && (
             <button
               id="btn-map-viva-scenarios"
               className="btn-primary"
