@@ -1,7 +1,7 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
-export default function LocationTable({ locations = [], onSelectLocation }) {
+export default function LocationTable({ locations = [], onSelectLocation, onExplainRisk }) {
   return (
     <div className="table-container">
       <table className="data-table">
@@ -60,16 +60,33 @@ export default function LocationTable({ locations = [], onSelectLocation }) {
                   </span>
                 </td>
                 <td style={{ textAlign: 'right' }}>
-                  <button
-                    className="btn-secondary"
-                    style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (onSelectLocation) onSelectLocation(loc);
-                    }}
-                  >
-                    Deep Dive →
-                  </button>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    {onExplainRisk && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: '0.2rem 0.5rem', fontSize: '0.71rem', display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--accent-text)' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onExplainRisk(loc);
+                        }}
+                        title="Run Flood Risk Fingerprint & Explainable AI breakdown"
+                      >
+                        <Sparkles size={11} /> Explain
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onSelectLocation) onSelectLocation(loc);
+                      }}
+                    >
+                      Deep Dive →
+                    </button>
+                  </div>
                 </td>
               </tr>
             );

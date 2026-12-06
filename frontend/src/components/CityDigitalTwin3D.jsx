@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Layers,
   Play,
@@ -7,59 +9,132 @@ import {
   RotateCcw,
   Maximize2,
   Minimize2,
-  Eye,
-  Sliders,
-  AlertTriangle,
-  Compass,
-  Activity,
-  CloudRain,
-  ShieldAlert,
   Building2,
-  Droplets
+  Compass,
+  Sliders,
+  X,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle,
+  Box,
+  Map as MapIcon,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useVisibilityPause } from '../hooks/useVisibilityPause';
+
+const MAX_TIMELINE_HOURS = 6;
+
+function computeDepthForHour(hourVal, intensityMmh) {
+  const intensityFactor = Math.max(0.25, Number(intensityMmh || 45) / 45);
+  return Number(Math.min(16.5, 0.2 + hourVal * 1.95 * intensityFactor).toFixed(2));
+}
+
+function getBuildingExposure(building, waterDepthMeters) {
+  if (!building) return { submergedM: 0, ratio: 0, status: 'DRY', color: '#10b981' };
+  const baseElevationApprox = 0.5;
+  const effectiveDepth = Math.max(0, waterDepthMeters - baseElevationApprox);
+  const submergedM = Math.min(building.height, effectiveDepth * 2.2);
+  const ratio = building.height > 0 ? Math.min(100, Math.round((submergedM / building.height) * 100)) : 0;
+
+  if (effectiveDepth >= 3.0) {
+    return { submergedM, ratio, status: 'INUNDATED', color: '#ef4444' };
+  }
+  if (effectiveDepth >= 1.2) {
+    return { submergedM, ratio, status: 'HIGH RISK', color: '#f97316' };
+  }
+  if (effectiveDepth >= 0.45) {
+    return { submergedM, ratio, status: 'CAUTION', color: '#f59e0b' };
+  }
+  return { submergedM, ratio, status: 'DRY', color: '#10b981' };
+}
+
+function isWebGLAvailable() {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(
+      window.WebGLRenderingContext &&
+        (canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+    );
+  } catch {
+    return false;
+  }
+}
 
 export default function CityDigitalTwin3D({
   selectedLocation = null,
   locations = [],
-  onSelectLocation = () => {},
-  activeScenario = null,
   simulationIntensity = 45, // mm/h
   isSimulating = false,
   onToggleSimulation = () => {},
 }) {
   const mountRef = useRef(null);
-  const sceneRef = useRef(null);
   const rendererRef = useRef(null);
+  const sceneRef = useRef(null);
   const cameraRef = useRef(null);
+  const controlsRef = useRef(null);
   const animFrameRef = useRef(null);
   const waterPlaneRef = useRef(null);
+  const groundMeshRef = useRef(null);
   const buildingsGroupRef = useRef(null);
   const canalsGroupRef = useRef(null);
+  const floodRingsGroupRef = useRef(null);
+  const buildingEntriesRef = useRef([]);
+
+  const { isVisible, prefersReducedMotion } = useVisibilityPause();
+  const shouldAnimateLoopRef = useRef(true);
+
+  const [webglSupported] = useState(() => isWebGLAvailable());
+  const [contextLost, setContextLost] = useState(false);
+  const [isSoftwareGl, setIsSoftwareGl] = useState(false);
+  const [use2DFallback, setUse2DFallback] = useState(() => !isWebGLAvailable());
 
   // Simulation Controls & View States
   const [isPlaying, setIsPlaying] = useState(isSimulating);
   const [simSpeed, setSimSpeed] = useState(1.0);
-  const [simTimeSeconds, setSimTimeSeconds] = useState(0);
-  const [waterDepthMeters, setWaterDepthMeters] = useState(0.2);
-  const [is2DMode, setIs2DMode] = useState(false);
+  const [simHour, setSimHour] = useState(isSimulating ? 1.5 : 0);
+  const [cameraPreset, setCameraPreset] = useState('orbit'); // 'orbit' | 'street' | 'top'
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [selectedBuilding, setSelectedBuilding] = useState(null);
 
   // Active Map Layers
   const [layers, setLayers] = useState({
     buildings: true,
     drainage: true,
-    riskZones: true,
     waterAccumulation: true,
     elevationGrid: true,
-    hotspotMarkers: true,
+    riskZones: true,
   });
 
-  // Telemetry details
   const [topologyData, setTopologyData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Sync external simulation trigger
+  const baselineDepth = 0.2;
+  const waterDepthMeters = useMemo(
+    () => computeDepthForHour(simHour, simulationIntensity),
+    [simHour, simulationIntensity]
+  );
+
+  // Refs synced to live React state without recreating WebGLRenderer
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+
+  const waterDepthRef = useRef(waterDepthMeters);
+  waterDepthRef.current = waterDepthMeters;
+
+  const selectedBuildingIdRef = useRef(selectedBuilding?.id ?? null);
+  selectedBuildingIdRef.current = selectedBuilding?.id ?? null;
+
+  const simSpeedRef = useRef(simSpeed);
+  simSpeedRef.current = simSpeed;
+
+  const cameraPresetRef = useRef(cameraPreset);
+  const cameraTransitionRef = useRef(false);
+
+  useEffect(() => {
+    shouldAnimateLoopRef.current = isVisible;
+  }, [isVisible]);
+
   useEffect(() => {
     setIsPlaying(isSimulating);
   }, [isSimulating]);
@@ -71,9 +146,14 @@ export default function CityDigitalTwin3D({
       try {
         setLoading(true);
         const locId = selectedLocation?.id || 1;
-        const data = await api.getDigitalTwinTopology(locId);
+        const data = await api.getDigitalTwinTopology(
+          locId,
+          selectedLocation?.latitude,
+          selectedLocation?.longitude
+        );
         if (active) {
           setTopologyData(data);
+          setSelectedBuilding(null);
           setLoading(false);
         }
       } catch (err) {
@@ -82,64 +162,133 @@ export default function CityDigitalTwin3D({
       }
     };
     fetchTopology();
-    return () => { active = false; };
-  }, [selectedLocation]);
+    return () => {
+      active = false;
+    };
+  }, [selectedLocation?.id, selectedLocation?.latitude, selectedLocation?.longitude]);
 
-  // Initialize Three.js WebGL Scene
+  // Update camera preset transition target without rebuilding scene
   useEffect(() => {
-    if (!mountRef.current || !topologyData) return;
+    cameraPresetRef.current = cameraPreset;
+    cameraTransitionRef.current = true;
+  }, [cameraPreset]);
 
-    const width = mountRef.current.clientWidth;
-    const height = mountRef.current.clientHeight || 560;
+  // Sync layer visibility immediately without tearing down WebGL context
+  useEffect(() => {
+    if (buildingsGroupRef.current) {
+      buildingsGroupRef.current.visible = layers.buildings;
+    }
+    if (canalsGroupRef.current) {
+      canalsGroupRef.current.visible = layers.drainage;
+    }
+    if (waterPlaneRef.current) {
+      waterPlaneRef.current.visible = layers.waterAccumulation;
+    }
+    if (floodRingsGroupRef.current) {
+      floodRingsGroupRef.current.visible = layers.riskZones;
+    }
+    if (groundMeshRef.current && groundMeshRef.current.material) {
+      groundMeshRef.current.material.wireframe = !layers.elevationGrid;
+    }
+  }, [layers]);
 
-    // 1. Scene
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x060b13);
-    scene.fog = new THREE.FogExp2(0x060b13, 0.0018);
-    sceneRef.current = scene;
+  // Initialize Three.js WebGL Scene ONCE per topologyData change
+  useEffect(() => {
+    if (use2DFallback || !webglSupported || !mountRef.current || !topologyData) {
+      return undefined;
+    }
 
-    // 2. Camera
-    const camera = new THREE.PerspectiveCamera(45, width / height, 1, 3000);
-    camera.position.set(280, 260, 340);
-    camera.lookAt(0, 0, 0);
-    cameraRef.current = camera;
+    const container = mountRef.current;
+    const width = container.clientWidth || 720;
+    const height = container.clientHeight || 560;
 
-    // 3. Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    // 1. Renderer + Software GL detection
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const gl = renderer.getContext();
+    let detectedSoftGl = false;
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      detectedSoftGl = /swiftshader|llvmpipe|softpipe/i.test(rendererStr);
+    } catch {
+      detectedSoftGl = false;
+    }
+    setIsSoftwareGl(detectedSoftGl);
+
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(detectedSoftGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = !detectedSoftGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     rendererRef.current = renderer;
 
-    mountRef.current.replaceChildren(renderer.domElement);
+    container.replaceChildren(renderer.domElement);
+
+    const onContextLost = (e) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const onContextRestored = () => {
+      setContextLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+    // 2. Scene + Environment
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060b13);
+    scene.fog = new THREE.FogExp2(0x060b13, 0.0014);
+    sceneRef.current = scene;
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    // 3. Camera & OrbitControls
+    const camera = new THREE.PerspectiveCamera(45, width / height, 1, 3000);
+    camera.position.set(285, 240, 325);
+    cameraRef.current = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minDistance = 90;
+    controls.maxDistance = 780;
+    controls.target.set(0, 12, 0);
+    controls.update();
+    controlsRef.current = controls;
 
     // 4. Lighting
-    const ambientLight = new THREE.AmbientLight(0x1a2639, 1.8);
+    const ambientLight = new THREE.AmbientLight(0x1a2639, 1.5);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight(0x38bdf8, 2.2);
+    const dirLight = new THREE.DirectionalLight(0x7dd3fc, 2.1);
     dirLight.position.set(200, 400, 150);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 1024;
-    dirLight.shadow.mapSize.height = 1024;
+    if (!detectedSoftGl) {
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+    }
     scene.add(dirLight);
 
-    const pointCyan = new THREE.PointLight(0x00f5ff, 2.0, 500);
-    pointCyan.position.set(0, 150, 0);
+    const pointCyan = new THREE.PointLight(0x00f5ff, 1.8, 520);
+    pointCyan.position.set(0, 140, 0);
     scene.add(pointCyan);
 
     // 5. Terrain Ground Plane
     const groundGeo = new THREE.PlaneGeometry(750, 750, 32, 32);
     groundGeo.rotateX(-Math.PI / 2);
-
-    // Procedural terrain elevation modification
     const pos = groundGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vz = pos.getZ(i);
       const dist = Math.sqrt(vx * vx + vz * vz);
-      const elevOffset = Math.sin(vx * 0.02) * Math.cos(vz * 0.02) * 6 - (dist * 0.015);
+      const elevOffset = Math.sin(vx * 0.02) * Math.cos(vz * 0.02) * 5.5 - dist * 0.012;
       pos.setY(i, elevOffset);
     }
     groundGeo.computeVertexNormals();
@@ -147,125 +296,278 @@ export default function CityDigitalTwin3D({
     const groundMat = new THREE.MeshStandardMaterial({
       color: 0x0c1524,
       roughness: 0.85,
-      metalness: 0.2,
-      wireframe: !layers.elevationGrid,
+      metalness: 0.25,
+      wireframe: !layersRef.current.elevationGrid,
     });
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.receiveShadow = true;
+    groundMesh.receiveShadow = !detectedSoftGl;
     scene.add(groundMesh);
+    groundMeshRef.current = groundMesh;
 
-    // 6. Grid Helper (Cyber/Futuristic Coordinate Plane)
-    const gridHelper = new THREE.GridHelper(750, 36, 0x00f5ff, 0x1e293b);
-    gridHelper.position.y = 0.5;
+    const gridHelper = new THREE.GridHelper(750, 36, 0x0ea5e9, 0x1e293b);
+    gridHelper.position.y = 0.4;
     scene.add(gridHelper);
 
-    // 7. Extruded City Buildings
+    // 6. Extruded Clickable City Buildings
     const bldGroup = new THREE.Group();
-    const bldGeo = new THREE.BoxGeometry(1, 1, 1);
-    bldGeo.translate(0, 0.5, 0); // anchor at base
+    bldGroup.visible = layersRef.current.buildings;
+    const sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    sharedBoxGeo.translate(0, 0.5, 0);
 
-    topologyData.buildings.forEach((b) => {
-      let bColor = 0x1e293b;
-      if (b.type === 'COMMERCIAL') bColor = 0x1e3a5f;
-      if (b.criticality === 'HIGH') bColor = 0x243b55;
+    const entries = [];
+    const disposables = [groundGeo, groundMat, sharedBoxGeo];
+
+    (topologyData.buildings || []).forEach((b) => {
+      let baseColor = 0x1e293b;
+      if (b.type === 'COMMERCIAL') baseColor = 0x1e3a5f;
+      if (b.criticality === 'HIGH') baseColor = 0x243b55;
 
       const bldMat = new THREE.MeshStandardMaterial({
-        color: bColor,
-        roughness: 0.4,
-        metalness: 0.7,
+        color: baseColor,
+        roughness: 0.42,
+        metalness: 0.65,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
       });
 
-      const mesh = new THREE.Mesh(bldGeo, bldMat);
+      const mesh = new THREE.Mesh(sharedBoxGeo, bldMat);
       mesh.scale.set(b.width, b.height, b.depth);
       mesh.position.set(b.x, 0, b.z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = !detectedSoftGl;
+      mesh.receiveShadow = !detectedSoftGl;
+      mesh.userData = { building: b };
 
-      // Roof Edge Glow Wireframe
-      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(b.width, b.height, b.depth));
-      const lineMat = new THREE.LineBasicMaterial({
-        color: b.criticality === 'HIGH' ? 0x00f5ff : 0x0284c7,
+      const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+      edgeGeo.translate(0, 0.5, 0);
+      const edgeMat = new THREE.LineBasicMaterial({
+        color: b.criticality === 'HIGH' ? 0x38bdf8 : 0x0284c7,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.5,
       });
-      const wireframe = new THREE.LineSegments(edges, lineMat);
-      wireframe.position.set(b.x, b.height / 2, b.z);
-
+      const wireframe = new THREE.LineSegments(edgeGeo, edgeMat);
       mesh.add(wireframe);
+
       bldGroup.add(mesh);
+      entries.push({ mesh, bldMat, edgeMat, baseColor, building: b });
+      disposables.push(bldMat, edgeGeo, edgeMat);
     });
     scene.add(bldGroup);
     buildingsGroupRef.current = bldGroup;
+    buildingEntriesRef.current = entries;
 
-    // 8. Drainage Canals
+    // 7. Drainage Canals
     const canalGroup = new THREE.Group();
-    topologyData.canals?.forEach((canal) => {
-      const points = canal.points.map((p) => new THREE.Vector3(p[0], 0.8, p[2]));
+    canalGroup.visible = layersRef.current.drainage;
+    (topologyData.canals || []).forEach((canal) => {
+      const points = canal.points.map((p) => new THREE.Vector3(p[0], 0.9, p[2]));
       const curve = new THREE.CatmullRomCurve3(points);
-      const tubeGeo = new THREE.TubeGeometry(curve, 32, 5, 8, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, 32, 4.5, 8, false);
       const tubeMat = new THREE.MeshStandardMaterial({
         color: 0x0284c7,
         emissive: 0x0369a1,
         emissiveIntensity: 0.35,
         roughness: 0.3,
-        metalness: 0.8,
+        metalness: 0.75,
       });
       const tube = new THREE.Mesh(tubeGeo, tubeMat);
       canalGroup.add(tube);
+      disposables.push(tubeGeo, tubeMat);
     });
     scene.add(canalGroup);
     canalsGroupRef.current = canalGroup;
 
-    // 9. Dynamic Flood Water Plane (Inundation Mesh)
-    const waterGeo = new THREE.PlaneGeometry(740, 740, 48, 48);
+    // 8. Risk Zone Pulsing Floor Rings
+    const ringsGroup = new THREE.Group();
+    ringsGroup.visible = layersRef.current.riskZones;
+    const ringGeo = new THREE.RingGeometry(24, 29, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    disposables.push(ringGeo);
+
+    const riskZonesCoords = [
+      { x: -95, z: -70 },
+      { x: 110, z: 65 },
+      { x: -45, z: 125 },
+    ];
+    const ringMeshes = riskZonesCoords.map((rz) => {
+      const rMat = new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      });
+      const rMesh = new THREE.Mesh(ringGeo, rMat);
+      rMesh.position.set(rz.x, 1.2, rz.z);
+      ringsGroup.add(rMesh);
+      disposables.push(rMat);
+      return rMesh;
+    });
+    scene.add(ringsGroup);
+    floodRingsGroupRef.current = ringsGroup;
+
+    // 9. Dynamic Flood Water Plane
+    const waterGeo = new THREE.PlaneGeometry(740, 740, detectedSoftGl ? 24 : 44, detectedSoftGl ? 24 : 44);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x00c8ff,
       emissive: 0x005577,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.38,
       transparent: true,
-      opacity: 0.65,
-      roughness: 0.1,
-      metalness: 0.8,
+      opacity: 0.62,
+      roughness: 0.12,
+      metalness: 0.78,
     });
     const waterPlane = new THREE.Mesh(waterGeo, waterMat);
-    waterPlane.position.y = 1.0; // initial nominal level
+    waterPlane.visible = layersRef.current.waterAccumulation;
+    waterPlane.position.y = 1.0;
     scene.add(waterPlane);
     waterPlaneRef.current = waterPlane;
+    disposables.push(waterGeo, waterMat);
 
-    // 10. Animation Loop & Orbit Controls Simulation
-    let angle = 0;
-    const animate = () => {
-      animFrameRef.current = requestAnimationFrame(animate);
+    // 10. Pointer Raycasting (drag-guarded click detection)
+    const raycaster = new THREE.Raycaster();
+    const pointerDownPos = { x: 0, y: 0 };
 
-      // Subtle slow cinematic camera orbit unless in 2D top-down mode
-      if (!is2DMode) {
-        angle += 0.0018 * simSpeed;
-        camera.position.x = 380 * Math.cos(angle);
-        camera.position.z = 380 * Math.sin(angle);
-        camera.lookAt(0, 20, 0);
-      } else {
-        camera.position.set(0, 450, 0);
-        camera.lookAt(0, 0, 0);
-      }
+    const handlePointerDown = (e) => {
+      pointerDownPos.x = e.clientX;
+      pointerDownPos.y = e.clientY;
+    };
 
-      // Gentle water ripple animation
-      if (waterPlaneRef.current) {
-        const time = Date.now() * 0.0025;
-        const wPos = waterPlaneRef.current.geometry.attributes.position;
-        for (let i = 0; i < wPos.count; i++) {
-          const u = wPos.getX(i);
-          const v = wPos.getZ(i);
-          wPos.setY(i, Math.sin(u * 0.05 + time) * 0.5 + Math.cos(v * 0.05 + time) * 0.4);
+    const handlePointerUp = (e) => {
+      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moved > 5 || !layersRef.current.buildings) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(bldGroup.children, false);
+      if (hits.length > 0) {
+        const b = hits[0].object?.userData?.building;
+        if (b) {
+          setSelectedBuilding(b);
+          return;
         }
-        waterPlaneRef.current.geometry.attributes.position.needsUpdate = true;
       }
+      setSelectedBuilding(null);
+    };
+
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+
+    // 11. Animation Loop (pauses cleanly when tab hidden)
+    let lastClock = performance.now();
+    let frameSkip = 0;
+
+    const PRESET_VECTORS = {
+      orbit: { pos: new THREE.Vector3(285, 240, 325), target: new THREE.Vector3(0, 12, 0) },
+      street: { pos: new THREE.Vector3(120, 48, 165), target: new THREE.Vector3(0, 22, 0) },
+      top: { pos: new THREE.Vector3(0, 480, 12), target: new THREE.Vector3(0, 0, 0) },
+    };
+
+    const animate = (now) => {
+      animFrameRef.current = requestAnimationFrame(animate);
+      if (!shouldAnimateLoopRef.current) return;
+
+      const dt = Math.min(0.06, (now - lastClock) / 1000);
+      lastClock = now;
+
+      if (detectedSoftGl) {
+        frameSkip = (frameSkip + 1) % 2;
+        if (frameSkip !== 0) return;
+      }
+
+      // Smooth damped camera preset glide
+      if (cameraTransitionRef.current) {
+        const preset = PRESET_VECTORS[cameraPresetRef.current] || PRESET_VECTORS.orbit;
+        camera.position.lerp(preset.pos, 0.08);
+        controls.target.lerp(preset.target, 0.08);
+        if (camera.position.distanceTo(preset.pos) < 1.8) {
+          cameraTransitionRef.current = false;
+        }
+      }
+
+      controls.update();
+
+      // Smooth water height & color interpolation
+      const depth = waterDepthRef.current;
+      const targetY = 1.0 + depth * 0.85;
+      if (waterPlaneRef.current) {
+        waterPlaneRef.current.position.y = THREE.MathUtils.lerp(
+          waterPlaneRef.current.position.y,
+          targetY,
+          0.12
+        );
+
+        if (depth > 8.0) {
+          waterPlaneRef.current.material.color.setHex(0xdc2626);
+          waterPlaneRef.current.material.emissive.setHex(0x7f1d1d);
+        } else if (depth > 4.0) {
+          waterPlaneRef.current.material.color.setHex(0xf97316);
+          waterPlaneRef.current.material.emissive.setHex(0x7c2d12);
+        } else {
+          waterPlaneRef.current.material.color.setHex(0x00c8ff);
+          waterPlaneRef.current.material.emissive.setHex(0x005577);
+        }
+
+        if (!prefersReducedMotion) {
+          const t = now * 0.002;
+          const wPos = waterPlaneRef.current.geometry.attributes.position;
+          for (let i = 0; i < wPos.count; i++) {
+            const u = wPos.getX(i);
+            const v = wPos.getZ(i);
+            wPos.setY(i, Math.sin(u * 0.05 + t) * 0.45 + Math.cos(v * 0.05 + t) * 0.35);
+          }
+          wPos.needsUpdate = true;
+        }
+      }
+
+      // Update building highlight & risk tinting
+      const selId = selectedBuildingIdRef.current;
+      buildingEntriesRef.current.forEach((entry) => {
+        const isSel = entry.building.id === selId;
+        const exp = getBuildingExposure(entry.building, depth);
+        if (isSel) {
+          entry.bldMat.color.setHex(0x0891b2);
+          entry.bldMat.emissive.setHex(0x06b6d4);
+          entry.bldMat.emissiveIntensity = 0.55;
+          entry.edgeMat.color.setHex(0x67e8f9);
+          entry.edgeMat.opacity = 1;
+        } else if (exp.status === 'INUNDATED') {
+          entry.bldMat.color.setHex(0x7f1d1d);
+          entry.bldMat.emissive.setHex(0xef4444);
+          entry.bldMat.emissiveIntensity = 0.25;
+          entry.edgeMat.color.setHex(0xf87171);
+          entry.edgeMat.opacity = 0.78;
+        } else if (exp.status === 'HIGH RISK') {
+          entry.bldMat.color.setHex(0x7c2d12);
+          entry.bldMat.emissive.setHex(0xf97316);
+          entry.bldMat.emissiveIntensity = 0.16;
+          entry.edgeMat.color.setHex(0xfb923c);
+          entry.edgeMat.opacity = 0.65;
+        } else {
+          entry.bldMat.color.setHex(entry.baseColor);
+          entry.bldMat.emissive.setHex(0x000000);
+          entry.bldMat.emissiveIntensity = 0;
+          entry.edgeMat.color.setHex(entry.building.criticality === 'HIGH' ? 0x38bdf8 : 0x0284c7);
+          entry.edgeMat.opacity = 0.48;
+        }
+      });
+
+      // Subtle pulse on flood zone rings
+      const pulse = prefersReducedMotion ? 1 : 1 + Math.sin(now * 0.003) * 0.12;
+      ringMeshes.forEach((rm) => {
+        rm.scale.set(pulse, 1, pulse);
+        rm.position.y = Math.max(1.2, (waterPlaneRef.current?.position.y || 1.2) + 0.35);
+        rm.material.color.setHex(depth > 6 ? 0xef4444 : depth > 2.5 ? 0xf97316 : 0x38bdf8);
+      });
 
       renderer.render(scene, camera);
     };
-    animate();
 
-    // Resize Handler
+    animFrameRef.current = requestAnimationFrame(animate);
+
     const handleResize = () => {
       if (!mountRef.current || !rendererRef.current || !cameraRef.current) return;
       const w = mountRef.current.clientWidth;
@@ -279,102 +581,263 @@ export default function CityDigitalTwin3D({
     return () => {
       cancelAnimationFrame(animFrameRef.current);
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      controls.dispose();
+      envTarget.dispose();
+      disposables.forEach((d) => d.dispose?.());
       renderer.dispose();
-      groundGeo.dispose();
-      waterGeo.dispose();
     };
-  }, [topologyData, is2DMode, layers]);
+  }, [topologyData, webglSupported, use2DFallback, prefersReducedMotion]);
 
-  // Hydraulic Flood Simulation Progression
+  // Hydraulic timeline playback progression
   useEffect(() => {
-    let simInterval = null;
-    if (isPlaying) {
-      simInterval = setInterval(() => {
-        setSimTimeSeconds((prev) => {
-          const next = prev + 1 * simSpeed;
-          // Hydrological height formula: water height surges with rainfall intensity
-          const surgeFactor = (simulationIntensity / 60) * 0.08 * simSpeed;
-          const newDepth = Math.min(18.0, 0.5 + (next * surgeFactor));
-          setWaterDepthMeters(parseFloat(newDepth.toFixed(2)));
-
-          if (waterPlaneRef.current) {
-            waterPlaneRef.current.position.y = 1.0 + (newDepth * 0.85);
-            // Change color dynamically as water becomes critical
-            if (newDepth > 8.0) {
-              waterPlaneRef.current.material.color.setHex(0xdc2626); // Critical Red
-              waterPlaneRef.current.material.emissive.setHex(0x7f1d1d);
-            } else if (newDepth > 4.0) {
-              waterPlaneRef.current.material.color.setHex(0xf97316); // High Orange
-              waterPlaneRef.current.material.emissive.setHex(0x7c2d12);
-            } else {
-              waterPlaneRef.current.material.color.setHex(0x00c8ff); // Normal Cyan
-              waterPlaneRef.current.material.emissive.setHex(0x005577);
-            }
-          }
-          return next;
-        });
-      }, 100);
-    }
-    return () => clearInterval(simInterval);
-  }, [isPlaying, simSpeed, simulationIntensity]);
+    if (!isPlaying) return undefined;
+    const timer = setInterval(() => {
+      setSimHour((prev) => {
+        const next = prev + 0.06 * simSpeed;
+        if (next >= MAX_TIMELINE_HOURS) {
+          setIsPlaying(false);
+          return MAX_TIMELINE_HOURS;
+        }
+        return next;
+      });
+    }, 100);
+    return () => clearInterval(timer);
+  }, [isPlaying, simSpeed]);
 
   const handleResetSimulation = () => {
     setIsPlaying(false);
-    setSimTimeSeconds(0);
-    setWaterDepthMeters(0.2);
-    if (waterPlaneRef.current) {
-      waterPlaneRef.current.position.y = 1.0;
-      waterPlaneRef.current.material.color.setHex(0x00c8ff);
-      waterPlaneRef.current.material.emissive.setHex(0x005577);
-    }
+    setSimHour(0);
+    setSelectedBuilding(null);
   };
 
   const toggleLayer = (layerKey) => {
     setLayers((prev) => ({ ...prev, [layerKey]: !prev[layerKey] }));
   };
 
-  return (
-    <div className={`digital-twin-container ${isFullscreen ? 'fullscreen-mode' : ''}`} style={{ position: 'relative', width: '100%', borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(0, 245, 255, 0.25)', background: '#060b13' }}>
-      {/* 3D WebGL Canvas Viewport */}
-      <div ref={mountRef} style={{ width: '100%', height: isFullscreen ? '100vh' : '580px', cursor: 'grab' }} />
+  const selectedExposure = useMemo(
+    () => (selectedBuilding ? getBuildingExposure(selectedBuilding, waterDepthMeters) : null),
+    [selectedBuilding, waterDepthMeters]
+  );
 
-      {/* Floating Header & Location Badge */}
-      <div style={{ position: 'absolute', top: '16px', left: '16px', zIndex: 10, display: 'flex', gap: '10px', alignItems: 'center' }}>
-        <div style={{ background: 'rgba(6, 11, 19, 0.85)', backdropFilter: 'blur(12px)', border: '1px solid rgba(0, 245, 255, 0.3)', borderRadius: '10px', padding: '8px 16px', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Building2 size={18} color="#00f5ff" />
+  const depthDelta = (waterDepthMeters - baselineDepth).toFixed(2);
+
+  return (
+    <div
+      className={`digital-twin-container ${isFullscreen ? 'fullscreen-mode' : ''}`}
+      style={{
+        position: 'relative',
+        width: '100%',
+        borderRadius: '16px',
+        overflow: 'hidden',
+        border: '1px solid var(--glass-accent-border)',
+        background: '#060b13',
+      }}
+    >
+      {/* 3D WebGL Canvas OR 2D Schematic Topographic Fallback */}
+      {use2DFallback || contextLost ? (
+        <div
+          style={{
+            width: '100%',
+            height: isFullscreen ? '100vh' : '580px',
+            background: 'radial-gradient(circle at 50% 45%, #0f1f38 0%, #060b13 78%)',
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '76px 24px 128px 24px',
+          }}
+        >
+          <svg viewBox="-380 -280 760 560" style={{ width: '100%', height: '100%', maxHeight: '420px' }}>
+            {/* Flood plane overlay */}
+            {layers.waterAccumulation && (
+              <rect
+                x="-360"
+                y="-260"
+                width="720"
+                height="520"
+                rx="16"
+                fill={
+                  waterDepthMeters > 8
+                    ? 'rgba(239, 68, 68, 0.24)'
+                    : waterDepthMeters > 4
+                    ? 'rgba(249, 115, 22, 0.22)'
+                    : 'rgba(14, 165, 233, 0.16)'
+                }
+                stroke="rgba(56, 189, 248, 0.28)"
+              />
+            )}
+
+            {/* Drainage Canals */}
+            {layers.drainage &&
+              (topologyData?.canals || []).map((c, idx) => (
+                <polyline
+                  key={idx}
+                  fill="none"
+                  stroke="#0284c7"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  points={c.points.map((p) => `${p[0]},${p[2]}`).join(' ')}
+                />
+              ))}
+
+            {/* Clickable 2D Building Footprints */}
+            {layers.buildings &&
+              (topologyData?.buildings || []).map((b) => {
+                const exp = getBuildingExposure(b, waterDepthMeters);
+                const isSel = selectedBuilding?.id === b.id;
+                return (
+                  <g
+                    key={b.id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setSelectedBuilding(b)}
+                  >
+                    <rect
+                      x={b.x - b.width / 2}
+                      y={b.z - b.depth / 2}
+                      width={b.width}
+                      height={b.depth}
+                      rx="3"
+                      fill={isSel ? '#0891b2' : exp.status === 'INUNDATED' ? '#7f1d1d' : '#1e293b'}
+                      stroke={isSel ? '#67e8f9' : exp.color}
+                      strokeWidth={isSel ? 2.5 : 1.3}
+                    />
+                  </g>
+                );
+              })}
+          </svg>
+
+          {contextLost && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '72px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                background: 'rgba(127, 29, 29, 0.92)',
+                color: '#fecaca',
+                padding: '6px 14px',
+                borderRadius: '8px',
+                fontSize: '0.75rem',
+                fontWeight: '700',
+              }}
+            >
+              WebGL context paused — displaying 2D Hydraulic Schematic
+            </div>
+          )}
+        </div>
+      ) : (
+        <div
+          ref={mountRef}
+          style={{ width: '100%', height: isFullscreen ? '100vh' : '580px', cursor: 'grab' }}
+        />
+      )}
+
+      {/* Floating Header & Camera Controls (NO backdropFilter over WebGL canvas) */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '14px',
+          left: '14px',
+          zIndex: 10,
+          display: 'flex',
+          gap: '8px',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div
+          style={{
+            background: 'rgba(6, 11, 19, 0.92)',
+            border: '1px solid rgba(0, 245, 255, 0.35)',
+            borderRadius: '10px',
+            padding: '8px 14px',
+            color: '#f8fafc',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+          }}
+        >
+          <Building2 size={18} color="#38bdf8" />
           <div>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', letterSpacing: '0.04em' }}>
+            <div style={{ fontSize: '0.86rem', fontWeight: '800', letterSpacing: '0.03em' }}>
               {selectedLocation?.name || 'Metropolitan Urban Basin'}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-              3D City Digital Twin • Hydraulic Terrain Model
+            <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+              {use2DFallback ? '2D Schematic Hydro-Map' : '3D City Digital Twin'} • Click any building to inspect
             </div>
           </div>
         </div>
 
-        {/* 2D / 3D Switcher */}
-        <button
-          onClick={() => setIs2DMode(!is2DMode)}
-          style={{
-            background: is2DMode ? '#0284c7' : 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(0, 245, 255, 0.4)',
-            color: '#fff',
-            padding: '8px 14px',
-            borderRadius: '8px',
-            fontSize: '0.75rem',
-            fontWeight: '600',
-            cursor: 'pointer',
-            backdropFilter: 'blur(8px)',
-          }}
-        >
-          {is2DMode ? 'Switch to 3D Orbit' : 'Top-Down 2D View'}
-        </button>
+        {/* Camera Presets */}
+        {!use2DFallback && (
+          <div
+            style={{
+              display: 'inline-flex',
+              gap: '4px',
+              background: 'rgba(6, 11, 19, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+              borderRadius: '9px',
+              padding: '4px',
+            }}
+          >
+            {[
+              { id: 'orbit', label: 'Aerial Orbit' },
+              { id: 'street', label: 'Street Canyon' },
+              { id: 'top', label: 'Top-Down' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setCameraPreset(p.id)}
+                style={{
+                  background: cameraPreset === p.id ? 'var(--accent-primary)' : 'transparent',
+                  color: cameraPreset === p.id ? '#060b13' : '#cbd5e1',
+                  padding: '5px 10px',
+                  borderRadius: '6px',
+                  fontSize: '0.72rem',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
 
-        {/* Fullscreen Toggle */}
+        {/* 2D Fallback / 3D Toggle */}
+        {webglSupported && (
+          <button
+            type="button"
+            onClick={() => setUse2DFallback((v) => !v)}
+            style={{
+              background: 'rgba(6, 11, 19, 0.9)',
+              border: '1px solid rgba(56, 189, 248, 0.4)',
+              color: '#e2e8f0',
+              padding: '7px 11px',
+              borderRadius: '8px',
+              fontSize: '0.72rem',
+              fontWeight: '700',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              cursor: 'pointer',
+            }}
+          >
+            {use2DFallback ? <Box size={14} /> : <MapIcon size={14} />}
+            <span>{use2DFallback ? '3D WebGL View' : '2D Schematic'}</span>
+          </button>
+        )}
+
         <button
+          type="button"
           onClick={() => setIsFullscreen(!isFullscreen)}
           style={{
-            background: 'rgba(15, 23, 42, 0.85)',
+            background: 'rgba(6, 11, 19, 0.9)',
             border: '1px solid rgba(255, 255, 255, 0.2)',
             color: '#fff',
             padding: '8px',
@@ -383,144 +846,268 @@ export default function CityDigitalTwin3D({
           }}
           title="Toggle Fullscreen"
         >
-          {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
         </button>
       </div>
 
-      {/* Floating Layer Controls (Top Right) */}
-      <div style={{ position: 'absolute', top: '16px', right: '16px', zIndex: 10, background: 'rgba(6, 11, 19, 0.88)', backdropFilter: 'blur(12px)', border: '1px solid rgba(255, 255, 255, 0.15)', borderRadius: '12px', padding: '12px', color: '#fff', minWidth: '190px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: '700', marginBottom: '8px', color: '#00f5ff' }}>
-          <Layers size={15} /> Map Layers
+      {/* Top-Right Layers & Building Inspector */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '14px',
+          right: '14px',
+          zIndex: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          width: '215px',
+        }}
+      >
+        <div
+          style={{
+            background: 'rgba(6, 11, 19, 0.92)',
+            border: '1px solid rgba(148, 163, 184, 0.24)',
+            borderRadius: '12px',
+            padding: '12px',
+            color: '#f8fafc',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.78rem', fontWeight: '800', marginBottom: '8px', color: '#38bdf8' }}>
+            <Layers size={14} />
+            <span>Scene Layers</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.73rem' }}>
+            {Object.entries({
+              buildings: 'City Buildings',
+              drainage: 'Drainage & Canals',
+              elevationGrid: 'Elevation Wireframe',
+              waterAccumulation: 'Flood Inundation Plane',
+              riskZones: 'Risk Zone Rings',
+            }).map(([k, label]) => (
+              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: layers[k] ? '#e2e8f0' : '#64748b' }}>
+                <input
+                  type="checkbox"
+                  checked={layers[k]}
+                  onChange={() => toggleLayer(k)}
+                  style={{ accentColor: '#38bdf8' }}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem' }}>
-          {Object.entries({
-            buildings: 'City Buildings 3D',
-            drainage: 'Drainage & Canals',
-            elevationGrid: 'Elevation Contour',
-            waterAccumulation: 'Inundation Plane',
-          }).map(([k, label]) => (
-            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: layers[k] ? '#e2e8f0' : '#64748b' }}>
-              <input
-                type="checkbox"
-                checked={layers[k]}
-                onChange={() => toggleLayer(k)}
-                style={{ accentColor: '#00f5ff' }}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </div>
 
-      {/* Simulation Playback & Timeline Controls (Bottom Overlay) */}
-      <div style={{ position: 'absolute', bottom: '16px', left: '16px', right: '16px', zIndex: 10, background: 'rgba(6, 11, 19, 0.92)', backdropFilter: 'blur(16px)', border: '1px solid rgba(0, 245, 255, 0.3)', borderRadius: '14px', padding: '14px 20px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px', color: '#fff' }}>
-        
-        {/* Play/Pause & Reset */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={() => {
-              setIsPlaying(!isPlaying);
-              onToggleSimulation();
-            }}
+        {/* Clickable Building Telemetry Drawer */}
+        {selectedBuilding && selectedExposure && (
+          <div
+            className="fade-slide-enter"
             style={{
-              background: isPlaying ? '#ef4444' : '#00f5ff',
-              color: isPlaying ? '#fff' : '#060b13',
-              border: 'none',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              fontWeight: '700',
-              fontSize: '0.82rem',
+              background: 'rgba(6, 11, 19, 0.95)',
+              border: `1px solid ${selectedExposure.color}`,
+              borderRadius: '12px',
+              padding: '12px',
+              color: '#f8fafc',
               display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              cursor: 'pointer',
-              boxShadow: '0 0 15px rgba(0, 245, 255, 0.4)'
+              flexDirection: 'column',
+              gap: '7px',
             }}
           >
-            {isPlaying ? <><Pause size={15} /> Pause</> : <><Play size={15} /> Run Simulation</>}
-          </button>
-
-          <button
-            onClick={handleResetSimulation}
-            style={{
-              background: 'rgba(255, 255, 255, 0.08)',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
-              color: '#94a3b8',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '0.78rem'
-            }}
-            title="Reset Simulation"
-          >
-            <RotateCcw size={14} /> Reset
-          </button>
-        </div>
-
-        {/* Speed Adjustment */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#94a3b8' }}>
-          <span>Speed:</span>
-          {[0.5, 1.0, 2.0, 4.0].map((spd) => (
-            <button
-              key={spd}
-              onClick={() => setSimSpeed(spd)}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#38bdf8', textTransform: 'uppercase' }}>
+                Structure #{selectedBuilding.id}
+              </span>
+              <button type="button" onClick={() => setSelectedBuilding(null)} style={{ color: '#94a3b8' }}>
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.84rem', fontWeight: '800' }}>
+              {selectedBuilding.type} ({selectedBuilding.criticality})
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '0.72rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+              <div>Height: <strong>{selectedBuilding.height} m</strong></div>
+              <div>Submerged Base: <strong>{selectedExposure.submergedM.toFixed(1)} m ({selectedExposure.ratio}%)</strong></div>
+            </div>
+            <div
               style={{
-                background: simSpeed === spd ? 'rgba(0, 245, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                border: simSpeed === spd ? '1px solid #00f5ff' : '1px solid rgba(255, 255, 255, 0.1)',
-                color: simSpeed === spd ? '#00f5ff' : '#94a3b8',
+                padding: '4px 8px',
                 borderRadius: '6px',
-                padding: '3px 8px',
-                cursor: 'pointer',
-                fontSize: '0.72rem',
-                fontWeight: '600'
+                fontSize: '0.7rem',
+                fontWeight: '800',
+                textAlign: 'center',
+                background: 'rgba(255,255,255,0.06)',
+                color: selectedExposure.color,
+                border: `1px solid ${selectedExposure.color}`,
               }}
             >
-              {spd}x
-            </button>
-          ))}
-        </div>
-
-        {/* Water-Depth Legend */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '0.75rem' }}>
-          <span style={{ color: '#94a3b8' }}>Estimated Depth:</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#00c8ff' }} />
-            <span>&lt; 0.5m (Safe)</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#f97316' }} />
-            <span>0.5m - 1.2m (High)</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#ef4444' }} />
-            <span>&gt; 1.2m (Submerged)</span>
-          </div>
-        </div>
-
-        {/* Active Telemetry Readout */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', background: 'rgba(0, 245, 255, 0.08)', border: '1px solid rgba(0, 245, 255, 0.25)', padding: '6px 14px', borderRadius: '8px' }}>
-          <div>
-            <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>SIMULATED WATER DEPTH</div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: waterDepthMeters > 4 ? '#ef4444' : (waterDepthMeters > 2 ? '#f97316' : '#00f5ff') }}>
-              {waterDepthMeters.toFixed(1)} m
+              STATUS: {selectedExposure.status}
             </div>
           </div>
-          <div>
-            <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>ELAPSED</div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#fff' }}>
-              +{Math.floor(simTimeSeconds / 60)}h {Math.floor(simTimeSeconds % 60)}m
-            </div>
-          </div>
-        </div>
-
+        )}
       </div>
 
-      {/* Model Transparency Disclaimer */}
-      <div style={{ position: 'absolute', top: '70px', left: '16px', zIndex: 5, background: 'rgba(15, 23, 42, 0.7)', backdropFilter: 'blur(6px)', padding: '4px 8px', borderRadius: '6px', fontSize: '0.68rem', color: '#64748b' }}>
-        * Illustrative Estimated Model — Topological & Hydraulic Approximation
+      {/* Collapsible Bottom Simulation Timeline Dock (Solid/Semi-opaque — NO backdropFilter) */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: '12px',
+          left: '14px',
+          right: '14px',
+          zIndex: 10,
+          background: 'rgba(6, 11, 19, 0.93)',
+          border: '1px solid rgba(56, 189, 248, 0.32)',
+          borderRadius: '14px',
+          padding: dockCollapsed ? '8px 16px' : '12px 18px',
+          color: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying((p) => !p);
+                onToggleSimulation();
+              }}
+              style={{
+                background: isPlaying ? '#ef4444' : '#38bdf8',
+                color: isPlaying ? '#fff' : '#060b13',
+                padding: '6px 14px',
+                borderRadius: '8px',
+                fontWeight: '800',
+                fontSize: '0.76rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+              }}
+            >
+              {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+              <span>{isPlaying ? 'Pause' : 'Simulate Flood'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetSimulation}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(148,163,184,0.3)',
+                color: '#cbd5e1',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                fontSize: '0.73rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+              }}
+            >
+              <RotateCcw size={13} />
+              <span>Reset</span>
+            </button>
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
+              {[0.5, 1, 2, 4].map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => setSimSpeed(spd)}
+                  style={{
+                    background: simSpeed === spd ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255,255,255,0.05)',
+                    border: simSpeed === spd ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.2)',
+                    color: simSpeed === spd ? '#67e8f9' : '#94a3b8',
+                    borderRadius: '6px',
+                    padding: '3px 7px',
+                    fontSize: '0.7rem',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Before vs After Simulated Water Readout */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <div className="tabular-nums" style={{ fontSize: '0.74rem' }}>
+              <span style={{ color: '#94a3b8' }}>Baseline: </span>
+              <strong>{baselineDepth.toFixed(1)}m</strong>
+              <span style={{ color: '#64748b', margin: '0 6px' }}>→</span>
+              <span style={{ color: '#94a3b8' }}>Simulated: </span>
+              <strong style={{ color: waterDepthMeters > 6 ? '#ef4444' : waterDepthMeters > 3 ? '#f97316' : '#38bdf8' }}>
+                {waterDepthMeters.toFixed(2)}m
+              </strong>
+              <span style={{ color: '#94a3b8', marginLeft: '5px' }}>(+{depthDelta}m)</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDockCollapsed((v) => !v)}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(148,163,184,0.25)',
+                color: '#cbd5e1',
+                padding: '4px 8px',
+                borderRadius: '6px',
+                fontSize: '0.7rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+              }}
+            >
+              {dockCollapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              <span>{dockCollapsed ? 'Controls' : 'Hide'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Timeline Scrubber Slider */}
+        {!dockCollapsed && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <span className="tabular-nums" style={{ fontSize: '0.72rem', fontWeight: '800', color: '#67e8f9', minWidth: '88px' }}>
+              T+{simHour.toFixed(1)}h / {MAX_TIMELINE_HOURS}h
+            </span>
+            <input
+              type="range"
+              aria-label="Flood simulation timeline scrubber"
+              min="0"
+              max={MAX_TIMELINE_HOURS}
+              step="0.1"
+              value={simHour}
+              onChange={(e) => {
+                setIsPlaying(false);
+                setSimHour(Number(e.target.value));
+              }}
+              style={{ flex: 1, minWidth: '180px', accentColor: '#38bdf8', cursor: 'pointer' }}
+            />
+            <span style={{ fontSize: '0.67rem', color: '#94a3b8' }}>
+              SIMULATED ({simulationIntensity} mm/h inflow)
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Model Transparency Badge */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '68px',
+          left: '14px',
+          zIndex: 5,
+          background: 'rgba(6, 11, 19, 0.86)',
+          border: '1px solid rgba(148, 163, 184, 0.2)',
+          padding: '4px 9px',
+          borderRadius: '6px',
+          fontSize: '0.67rem',
+          color: '#94a3b8',
+        }}
+      >
+        * Illustrative Hydraulic Twin {loading ? '· Syncing topology...' : isSoftwareGl ? '· Software GL pacing' : ''}
       </div>
     </div>
   );

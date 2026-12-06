@@ -2574,3 +2574,249 @@ button {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ============================================================================
+   FUTURISTIC TELEMETRY MOTION & INTERACTIVE VISUAL SYSTEM
+   Respects Light/Dark tokens, Accent RGB settings, and prefers-reduced-motion.
+   ============================================================================ */
+
+.interactive-card-lift {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.24s ease;
+  will-change: transform;
+}
+
+.interactive-card-lift:hover {
+  transform: translateY(-2px);
+  border-color: var(--glass-accent-border);
+  box-shadow: 0 12px 30px rgba(var(--accent-rgb, 14, 165, 233), 0.16), var(--glass-shadow);
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.12);
+  border-radius: 8px;
+}
+
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--accent-rgb, 56, 189, 248), 0.18) 50%,
+    transparent 100%
+  );
+  animation: telemetryShimmer 1.6s infinite;
+}
+
+@keyframes telemetryShimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes radarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radarBlipPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.26);
+    opacity: 1;
+  }
+}
+
+@keyframes holoScanLine {
+  0% {
+    top: 4%;
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  100% {
+    top: 94%;
+    opacity: 0.25;
+  }
+}
+
+@keyframes fingerprintRingExpand {
+  0% {
+    transform: scale(0.76);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.06);
+    opacity: 0.28;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+@keyframes badgeAlertPop {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.38);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 6px rgba(239, 68, 68, 0);
+  }
+}
+
+@keyframes emergencyCommandGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35), 0 8px 24px rgba(239, 68, 68, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.65), 0 10px 30px rgba(239, 68, 68, 0.24);
+  }
+}
+
+@keyframes telemetryFlowDash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes chartStrokeDraw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes waterMeniscusWave {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes orbitalScanSweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(340%);
+  }
+}
+
+.badge-pulse-alert {
+  animation: badgeAlertPop 2.4s ease-in-out infinite;
+}
+
+.emergency-command-glow {
+  animation: emergencyCommandGlow 2.8s ease-in-out infinite;
+}
+
+.telemetry-flow-line {
+  stroke-dasharray: 6 6;
+  animation: telemetryFlowDash 1.4s linear infinite;
+}
+
+.chart-draw-path {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 0;
+  animation: chartStrokeDraw 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.water-meniscus-anim {
+  animation: waterMeniscusWave 3.2s ease-in-out infinite;
+}
+
+.holo-scan-bar {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent-primary),
+    rgba(255, 255, 255, 0.9),
+    var(--accent-primary),
+    transparent
+  );
+  box-shadow: 0 0 14px var(--accent-glow);
+  animation: holoScanLine 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.orbital-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(var(--accent-rgb, 14, 165, 233), 0.22) 60%,
+    rgba(103, 232, 249, 0.55) 98%,
+    transparent 100%
+  );
+  border-bottom: 2px solid rgba(103, 232, 249, 0.85);
+  animation: orbitalScanSweep 2.4s linear infinite;
+  pointer-events: none;
+}
+
+.fade-slide-enter {
+  animation: telemetryPanelReveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes telemetryPanelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interactive-card-lift,
+  .interactive-card-lift:hover {
+    transition: none;
+    transform: none;
+  }
+
+  .skeleton-shimmer::after,
+  .badge-pulse-alert,
+  .emergency-command-glow,
+  .telemetry-flow-line,
+  .chart-draw-path,
+  .water-meniscus-anim,
+  .holo-scan-bar,
+  .orbital-scan-beam,
+  .fade-slide-enter {
+    animation: none !important;
+  }
+}
+

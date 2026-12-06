@@ -13,13 +13,16 @@ import {
   Radio,
   ShieldAlert,
   Info,
+  ScanSearch,
 } from 'lucide-react';
 import { api } from '../services/api';
 import GoogleFloodMapPanel, { getRiskSemanticColor } from './GoogleFloodMapPanel';
+import RiskFingerprintModal from './RiskFingerprintModal';
 
 export default function LiveLocationDashboardView({
   onSelectStation,
   onNavigateToTwin,
+  onRunFingerprint,
   initialTab = 'current',
 }) {
   // 1. Live GPS detection state
@@ -42,6 +45,7 @@ export default function LiveLocationDashboardView({
   const [activeTab, setActiveTab] = useState(initialTab); // 'current' | 'marked' | 'compare' | 'saved'
   const [saveSuccessMsg, setSaveSuccessMsg] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [localFingerprintAssessment, setLocalFingerprintAssessment] = useState(null);
 
   useEffect(() => {
     if (initialTab) {
@@ -463,6 +467,26 @@ export default function LiveLocationDashboardView({
             <strong style={{ color: 'var(--text-primary)' }}>Assessment:</strong>{' '}
             {assessment?.estimated_flood_risk?.explanation}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onRunFingerprint) {
+                onRunFingerprint({ assessment });
+              } else {
+                setLocalFingerprintAssessment(assessment);
+              }
+            }}
+            className="glass-btn-primary"
+            style={{
+              width: '100%',
+              marginTop: '10px',
+              padding: '8px 12px',
+              fontSize: '0.76rem',
+            }}
+          >
+            <ScanSearch size={14} /> Run Risk Fingerprint AI & Explainable Breakdown
+          </button>
         </div>
 
         <div className="glass-card" style={{ padding: '14px 16px' }}>
@@ -1385,6 +1409,14 @@ export default function LiveLocationDashboardView({
           )}
         </div>
       </div>
+
+      {!onRunFingerprint && (
+        <RiskFingerprintModal
+          isOpen={Boolean(localFingerprintAssessment)}
+          assessment={localFingerprintAssessment}
+          onClose={() => setLocalFingerprintAssessment(null)}
+        />
+      )}
     </div>
   );
 }

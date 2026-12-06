@@ -16,14 +16,18 @@ import {
   X,
   RotateCcw,
   AlertOctagon,
+  Route,
+  ScanSearch,
 } from 'lucide-react';
 import { api } from '../services/api';
+import EvacuationRouteVisualizer from './EvacuationRouteVisualizer';
 
 export default function RiskMapPage({
   locations = [],
   selectedLocation = null,
   onSelectLocation,
   onOpenStationDetail,
+  onExplainRisk,
   onOpenSimulation,
   onSyncWeather,
   isSyncingWeather = false,
@@ -35,11 +39,37 @@ export default function RiskMapPage({
   const [locWeather, setLocWeather] = useState(null);
   const [loadingWeather, setLoadingWeather] = useState(false);
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+  const [showEvacRoute, setShowEvacRoute] = useState(false);
+  const [evacData, setEvacData] = useState(null);
+  const [loadingEvac, setLoadingEvac] = useState(false);
 
   // Sync with prop when selectedLocation changes externally
   useEffect(() => {
     setCurrentLoc(selectedLocation || null);
   }, [selectedLocation]);
+
+  // Fetch emergency evacuation data when route preview drawer is open
+  useEffect(() => {
+    if (!showEvacRoute) return;
+    let active = true;
+    const lat = currentLoc?.latitude || 12.9716;
+    const lon = currentLoc?.longitude || 77.5946;
+    setLoadingEvac(true);
+    api
+      .getEmergencyIntelligence(lat, lon)
+      .then((res) => {
+        if (active) {
+          setEvacData(res);
+          setLoadingEvac(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoadingEvac(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showEvacRoute, currentLoc?.id, currentLoc?.latitude, currentLoc?.longitude]);
 
   // Fetch weather for the currently selected location
   useEffect(() => {
@@ -232,6 +262,23 @@ export default function RiskMapPage({
             </button>
           )}
 
+          {/* Evacuation Route Drawer Toggle */}
+          <button
+            type="button"
+            className={showEvacRoute ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => setShowEvacRoute((p) => !p)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              padding: '0.35rem 0.7rem',
+              fontSize: '0.75rem',
+            }}
+          >
+            <Route size={13} />
+            <span>{showEvacRoute ? 'Hide Evacuation Route' : 'Evacuation Route'}</span>
+          </button>
+
           {/* Viva Scenarios Demonstration Trigger */}
           {canSimulate && onOpenSimulation && (
             <button
@@ -415,6 +462,26 @@ export default function RiskMapPage({
 
                   {/* Action Buttons */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.2rem' }}>
+                    {onExplainRisk && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => onExplainRisk(currentLoc)}
+                        style={{
+                          padding: '0.45rem 0.65rem',
+                          fontSize: '0.75rem',
+                          width: '100%',
+                          justifyContent: 'center',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                        }}
+                      >
+                        <ScanSearch size={13} />
+                        <span>Run Risk Fingerprint AI</span>
+                      </button>
+                    )}
+
                     {onOpenStationDetail && (
                       <button
                         id="btn-info-panel-inspect"
@@ -566,6 +633,24 @@ export default function RiskMapPage({
           )}
         </aside>
       </div>
+
+      {/* Collapsible Smart Evacuation Route Drawer */}
+      {showEvacRoute && (
+        <div className="fade-slide-enter" style={{ marginTop: '14px' }}>
+          {loadingEvac && !evacData ? (
+            <div className="glass-panel" style={{ padding: '20px', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              Computing elevated evacuation corridor for {currentLoc?.name || 'Bengaluru City Center'}...
+            </div>
+          ) : (
+            <EvacuationRouteVisualizer
+              selectedLocation={currentLoc}
+              locations={locations}
+              emergencyData={evacData}
+              height="310px"
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

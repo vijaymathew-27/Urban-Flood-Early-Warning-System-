@@ -144,6 +144,197 @@ function TrendIndicator({ trend, delta, unit }) {
 }
 
 /**
+ * 3D-styled SVG Cylindrical Gauge reflecting real sensor telemetry vs thresholds.
+ * Displays an explicit OFFLINE hatched empty tank when telemetry is missing.
+ */
+function SensorCylinderGauge({ sensor }) {
+  const isOffline = sensor.status === 'Offline' || sensor.currentValue === null || sensor.currentValue === undefined;
+  const maxRef = Math.max(
+    Number(sensor.criticalThreshold) * 1.25 || 100,
+    Number(sensor.currentValue) * 1.1 || 100,
+    10
+  );
+  const pct = isOffline ? 0 : Math.min(96, Math.max(6, (Number(sensor.currentValue) / maxRef) * 100));
+  const warnPct = sensor.warningThreshold ? Math.min(95, (Number(sensor.warningThreshold) / maxRef) * 100) : null;
+  const critPct = sensor.criticalThreshold ? Math.min(95, (Number(sensor.criticalThreshold) / maxRef) * 100) : null;
+
+  const liquidColor =
+    sensor.status === 'Critical'
+      ? '#ef4444'
+      : sensor.status === 'Warning'
+      ? '#f97316'
+      : 'var(--accent-primary)';
+
+  const tankHeight = 68;
+  const fillH = (pct / 100) * tankHeight;
+  const liquidTopY = 14 + (tankHeight - fillH);
+  const clipId = `cyl-clip-${String(sensor.sensorId || 's').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+  return (
+    <div style={{ width: '58px', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+      <svg width="56" height="92" viewBox="0 0 56 92" aria-hidden="true">
+        <defs>
+          <clipPath id={clipId}>
+            <rect x="8" y="12" width="40" height="70" rx="8" />
+          </clipPath>
+        </defs>
+
+        {/* Glass Cylinder Body */}
+        <rect
+          x="8"
+          y="12"
+          width="40"
+          height="70"
+          rx="8"
+          fill="rgba(148, 163, 184, 0.08)"
+          stroke="var(--border-subtle)"
+          strokeWidth="1.2"
+        />
+
+        {/* Water Column */}
+        {!isOffline && (
+          <g clipPath={`url(#${clipId})`}>
+            <rect
+              x="8"
+              y={liquidTopY}
+              width="40"
+              height={fillH + 6}
+              fill={liquidColor}
+              fillOpacity="0.48"
+              style={{ transition: 'y 0.55s cubic-bezier(0.22, 1, 0.36, 1), height 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }}
+            />
+            <path
+              className="water-meniscus-anim"
+              d={`M 4 ${liquidTopY} Q 14 ${liquidTopY - 3}, 24 ${liquidTopY} T 44 ${liquidTopY} T 64 ${liquidTopY} L 64 90 L 4 90 Z`}
+              fill={liquidColor}
+              fillOpacity="0.65"
+            />
+            <ellipse cx="28" cy={liquidTopY} rx="19.5" ry="3.2" fill={liquidColor} fillOpacity="0.88" />
+          </g>
+        )}
+
+        {/* Threshold Tick Marks */}
+        {warnPct !== null && (
+          <line
+            x1="8"
+            x2="48"
+            y1={14 + (tankHeight - (warnPct / 100) * tankHeight)}
+            y2={14 + (tankHeight - (warnPct / 100) * tankHeight)}
+            stroke="#f59e0b"
+            strokeWidth="1.2"
+            strokeDasharray="3 2"
+          />
+        )}
+        {critPct !== null && (
+          <line
+            x1="8"
+            x2="48"
+            y1={14 + (tankHeight - (critPct / 100) * tankHeight)}
+            y2={14 + (tankHeight - (critPct / 100) * tankHeight)}
+            stroke="#ef4444"
+            strokeWidth="1.3"
+            strokeDasharray="3 2"
+          />
+        )}
+
+        {/* Top & Bottom Rim Ellipses */}
+        <ellipse cx="28" cy="12" rx="20" ry="4" fill="none" stroke="rgba(148,163,184,0.45)" strokeWidth="1.2" />
+        <ellipse cx="28" cy="82" rx="20" ry="4" fill="none" stroke="rgba(148,163,184,0.35)" strokeWidth="1.2" />
+      </svg>
+      <span className="tabular-nums" style={{ fontSize: '0.61rem', fontWeight: '700', color: 'var(--text-muted)' }}>
+        {isOffline ? 'OFFLINE' : `${Math.round(pct)}% CAP`}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Interactive SVG Telemetry Network Topology showing live connection paths from field nodes to hub.
+ */
+function SensorNetworkTopology({ sensors = [], onInspectSensor }) {
+  if (!sensors.length) return null;
+  const shown = sensors.slice(0, 6);
+
+  return (
+    <div
+      className="glass-card"
+      style={{
+        padding: '14px 16px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        border: '1px solid var(--glass-accent-border)',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.78rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+          <Radio size={15} style={{ color: 'var(--accent-text)' }} />
+          <span>TELEMETRY GATEWAY LINK TOPOLOGY</span>
+        </div>
+        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+          Click any connected node to focus its time-series curve
+        </span>
+      </div>
+
+      <svg viewBox="0 0 760 112" style={{ width: '100%', height: 'auto', display: 'block' }} aria-label="Telemetry connection pathways">
+        {/* Central Gateway Hub */}
+        <rect x="315" y="6" width="130" height="28" rx="8" fill="var(--accent-soft)" stroke="var(--accent-primary)" strokeWidth="1.4" />
+        <text x="380" y="24" textAnchor="middle" fill="var(--accent-text)" fontSize="10.5" fontWeight="800" fontFamily="Inter, sans-serif">
+          HYDRO TELEMETRY HUB
+        </text>
+
+        {shown.map((s, idx) => {
+          const stepW = 720 / shown.length;
+          const nodeX = 20 + stepW * idx + stepW / 2;
+          const isOnline = s.status !== 'Offline';
+          const col =
+            s.status === 'Critical'
+              ? '#ef4444'
+              : s.status === 'Warning'
+              ? '#f97316'
+              : isOnline
+              ? '#22d3ee'
+              : '#64748b';
+          const pathD = `M 380 34 C 380 56, ${nodeX} 48, ${nodeX} 72`;
+
+          return (
+            <g key={s.sensorId} style={{ cursor: 'pointer' }} onClick={() => onInspectSensor?.(s.sensorId)}>
+              <path
+                d={pathD}
+                fill="none"
+                stroke={col}
+                strokeWidth={isOnline ? '2' : '1.2'}
+                strokeOpacity={isOnline ? 0.78 : 0.35}
+                className={isOnline ? 'telemetry-flow-line' : undefined}
+                strokeDasharray={isOnline ? undefined : '3 5'}
+              />
+              <circle cx={nodeX} cy="72" r="4.2" fill={col} />
+              <rect
+                x={nodeX - 48}
+                y="78"
+                width="96"
+                height="28"
+                rx="6"
+                fill="var(--bg-card)"
+                stroke={col}
+                strokeOpacity="0.6"
+                strokeWidth="1"
+              />
+              <text x={nodeX} y="91" textAnchor="middle" fill="var(--text-primary)" fontSize="8.8" fontWeight="700" fontFamily="Inter, sans-serif">
+                {s.sensorId}
+              </text>
+              <text x={nodeX} y="101" textAnchor="middle" fill={col} fontSize="8" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+                {s.currentValue !== null && s.currentValue !== undefined ? `${s.currentValue} ${s.unit}` : 'OFFLINE'}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/**
  * Reusable interactive SVG time-series chart supporting:
  * - Single sensor curve with gradient fill + Warning & Critical threshold reference lines
  * - Multi-sensor compatible-unit overlay comparison
@@ -414,6 +605,7 @@ function SensorLineChart({
                   <path d={areaPath} fill={`url(#grad-${s.sensorId})`} />
                 )}
                 <polyline
+                  className="chart-draw-path"
                   fill="none"
                   stroke={col}
                   strokeWidth="2.3"
@@ -1095,6 +1287,8 @@ export default function SensorMonitoringView({
           </div>
         </div>
 
+        <SensorNetworkTopology sensors={visibleSensors} onInspectSensor={handleInspectSensor} />
+
         {loading && !overview ? (
           <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
             Loading sensor nodes...
@@ -1148,7 +1342,7 @@ export default function SensorMonitoringView({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
               gap: '14px',
             }}
           >
@@ -1162,7 +1356,7 @@ export default function SensorMonitoringView({
               return (
                 <article
                   key={sensor.sensorId}
-                  className="glass-card"
+                  className="glass-card interactive-card-lift"
                   style={{
                     padding: '15px',
                     display: 'flex',
@@ -1173,7 +1367,9 @@ export default function SensorMonitoringView({
                     boxShadow: isSelectedForGraph ? '0 0 18px var(--accent-glow)' : undefined,
                   }}
                 >
-                  <div>
+                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                    <SensorCylinderGauge sensor={sensor} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
                     <div
                       style={{
                         display: 'flex',
@@ -1291,6 +1487,7 @@ export default function SensorMonitoringView({
                       Updated: {formatFullTimestamp(sensor.lastUpdated)} · Warn {sensor.warningThreshold} / Crit{' '}
                       {sensor.criticalThreshold} {sensor.unit}
                     </div>
+                  </div>
                   </div>
 
                   {/* Card Actions */}

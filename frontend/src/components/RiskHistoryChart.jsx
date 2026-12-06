@@ -12,7 +12,7 @@ function formatTime(iso) {
   return `${h}:${m} ${ampm}`;
 }
 
-export default function RiskHistoryChart({ history = [] }) {
+export default function RiskHistoryChart({ history = [], highlightTimestamp = null }) {
   if (!history || history.length === 0) {
     return (
       <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', textAlign: 'center', padding: '2rem 0' }}>
@@ -50,6 +50,7 @@ export default function RiskHistoryChart({ history = [] }) {
   }));
 
   const yTicks = [0, 25, 50, 60, 80, 100];
+  const cursorX = highlightTimestamp ? getX(highlightTimestamp) : null;
 
   return (
     <div>
@@ -112,12 +113,26 @@ export default function RiskHistoryChart({ history = [] }) {
           {series.map((s) => (
             <polyline
               key={s.id}
+              className="chart-draw-path"
               fill="none"
               stroke={s.color}
               strokeWidth="2"
               points={s.pts.map((p) => `${getX(p.timestamp)},${getY(p.risk_score)}`).join(' ')}
             />
           ))}
+
+          {/* Playback Scrubber Cursor Line */}
+          {cursorX !== null && Number.isFinite(cursorX) && (
+            <line
+              x1={cursorX}
+              y1={padding - 10}
+              x2={cursorX}
+              y2={height - padding + 4}
+              stroke="var(--accent-primary)"
+              strokeWidth="1.6"
+              strokeDasharray="3 2"
+            />
+          )}
 
           {/* X axis time labels: first, middle, last */}
           {[points[0], points[Math.floor(points.length / 2)], points[points.length - 1]].map((p, i) => (
@@ -135,17 +150,23 @@ export default function RiskHistoryChart({ history = [] }) {
           ))}
 
           {/* Data points */}
-          {points.map((p) => (
-            <circle
-              key={p.id}
-              cx={getX(p.timestamp)}
-              cy={getY(p.risk_score)}
-              r="2.5"
-              fill={colorFor(p.location_id)}
-            />
-          ))}
+          {points.map((p) => {
+            const isHighlighted = highlightTimestamp && p.timestamp === highlightTimestamp;
+            return (
+              <circle
+                key={p.id}
+                cx={getX(p.timestamp)}
+                cy={getY(p.risk_score)}
+                r={isHighlighted ? '4.8' : '2.5'}
+                fill={colorFor(p.location_id)}
+                stroke={isHighlighted ? '#ffffff' : 'none'}
+                strokeWidth={isHighlighted ? '1.6' : '0'}
+              />
+            );
+          })}
         </svg>
       </div>
     </div>
   );
 }
+

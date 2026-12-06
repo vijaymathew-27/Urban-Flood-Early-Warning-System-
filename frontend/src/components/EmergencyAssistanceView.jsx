@@ -7,9 +7,11 @@ import {
   HeartPulse,
 } from 'lucide-react';
 import { api } from '../services/api';
+import EvacuationRouteVisualizer from './EvacuationRouteVisualizer';
 
 export default function EmergencyAssistanceView({
   selectedLocation = null,
+  locations = [],
 }) {
   const [emergencyData, setEmergencyData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -66,44 +68,54 @@ export default function EmergencyAssistanceView({
           Computing safe evacuation routes and trauma unit capacities...
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
-          {/* Safe Evacuation Route Card */}
-          <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
-            <div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Navigation size={18} style={{ color: 'var(--accent-text)' }} /> Recommended Flood-Bypass Route
-              </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <EvacuationRouteVisualizer
+            selectedLocation={selectedLocation}
+            locations={locations}
+            emergencyData={emergencyData}
+            height="340px"
+          />
 
-              {emergencyData?.safe_route && (
-                <div className="glass-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Destination Facility:</span>
-                    <strong style={{ color: 'var(--accent-text)', fontSize: '0.82rem', textAlign: 'right' }}>
-                      {emergencyData.safe_route.destination.name}
-                    </strong>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
-                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>DISTANCE</div>
-                      <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                        {emergencyData.safe_route.total_distance_km} km
-                      </div>
-                    </div>
-                    <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
-                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>EST. TRAVEL TIME</div>
-                      <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--risk-low)' }}>
-                        {emergencyData.safe_route.estimated_drive_time_mins} mins
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ background: 'var(--risk-low-bg)', border: '1px solid var(--risk-low)', color: 'var(--risk-low)', padding: '8px 12px', borderRadius: '8px', fontSize: '0.74rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <ShieldCheck size={16} />
-                    <span>3 submerged roadway underpasses safely bypassed.</span>
-                  </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+            {/* Safe Evacuation Route Card */}
+            <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+              <div>
+                <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Navigation size={18} style={{ color: 'var(--accent-text)' }} /> Recommended Flood-Bypass Route
                 </div>
-              )}
+
+                {emergencyData?.safe_route && (
+                  <div className="glass-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Destination Facility:</span>
+                      <strong style={{ color: 'var(--accent-text)', fontSize: '0.82rem', textAlign: 'right' }}>
+                        {emergencyData.safe_route.destination.name}
+                      </strong>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>DISTANCE</div>
+                        <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+                          {emergencyData.safe_route.total_distance_km} km
+                        </div>
+                      </div>
+                      <div className="glass-panel" style={{ padding: '10px', borderRadius: '8px' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>EST. TRAVEL TIME</div>
+                        <div className="tabular-nums" style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--risk-low)' }}>
+                          {emergencyData.safe_route.estimated_drive_time_mins} mins
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'var(--risk-low-bg)', border: '1px solid var(--risk-low)', color: 'var(--risk-low)', padding: '8px 12px', borderRadius: '8px', fontSize: '0.74rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <ShieldCheck size={16} />
+                      <span>
+                        {emergencyData.safe_route.flooded_segments_avoided ?? 0} elevated flood-bypass segment(s) prioritized along suggested corridor.
+                      </span>
+                    </div>
+                  </div>
+                )}
 
               {/* Safety Protocol Instructions */}
               <div style={{ marginTop: '16px' }}>
@@ -172,6 +184,7 @@ export default function EmergencyAssistanceView({
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>

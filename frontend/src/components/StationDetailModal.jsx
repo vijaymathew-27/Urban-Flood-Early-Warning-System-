@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { X, MapPin, Droplets, CloudRain, Shield, AlertTriangle, ArrowUpRight, ArrowDownRight, Play } from 'lucide-react';
-import { api } from '../services/api';
+import { X, MapPin, Droplets, CloudRain, ArrowUpRight, ArrowDownRight, Play, ScanSearch } from 'lucide-react';
+import RiskFingerprintModal from './RiskFingerprintModal';
 
 export default function StationDetailModal({ location, isOpen, onClose, onTriggerCloudburst, canSimulate = false }) {
   const [injecting, setInjecting] = useState(false);
+  const [fingerprintOpen, setFingerprintOpen] = useState(false);
 
   if (!isOpen || !location) return null;
 
@@ -12,8 +13,13 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
   const dangerLevel = location.danger_water_level_cm || 100;
   const rateOfRise = location.current_rate_of_rise_cm_h || 0;
   const rainfall = location.current_rainfall_rate_mm_h || 0;
-  const riskScore = location.latest_risk_score !== undefined ? location.latest_risk_score : 15;
-  const riskLevel = location.latest_risk_level || 'LOW';
+  const riskScore =
+    location.current_risk_score !== undefined && location.current_risk_score !== null
+      ? location.current_risk_score
+      : location.latest_risk_score !== undefined
+      ? location.latest_risk_score
+      : 15;
+  const riskLevel = location.current_risk_level || location.latest_risk_level || 'LOW';
 
   // Compute gauge percentage based on danger mark (up to 125% of danger)
   const maxScale = Math.max(dangerLevel * 1.25, 120);
@@ -47,7 +53,7 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
 
         <div className="modal-body">
           {/* Station Title & Badge */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem', gap: '10px', flexWrap: 'wrap' }}>
             <div>
               <h2 style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--text-primary)', margin: '0 0 0.2rem 0' }}>
                 {location.name}
@@ -56,10 +62,19 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
                 Zone Code: <strong>{location.zone_code}</strong> • Elevation: <strong>{location.elevation_m}m</strong> • Vulnerability: <strong>{location.vulnerability_index}/10</strong>
               </div>
             </div>
-            <div style={{ textAlign: 'right' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span className={`badge-risk ${riskLevel}`} style={{ fontSize: '0.85rem', padding: '0.3rem 0.75rem' }}>
-                {riskLevel} RISK ({riskScore}/100)
+                {riskLevel} RISK ({Math.round(riskScore)}/100)
               </span>
+              <button
+                type="button"
+                className="glass-btn-primary"
+                style={{ padding: '0.35rem 0.75rem', fontSize: '0.74rem' }}
+                onClick={() => setFingerprintOpen(true)}
+              >
+                <ScanSearch size={13} />
+                Explain Risk
+              </button>
             </div>
           </div>
 
@@ -123,8 +138,8 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
             {/* Gauge Legend */}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
               <span>0 cm (Nominal)</span>
-              <span style={{ color: '#f59e0b' }}>⚠️ Warning: {warningLevel} cm</span>
-              <span style={{ color: '#ef4444' }}>🚨 Danger: {dangerLevel} cm</span>
+              <span style={{ color: '#f59e0b' }}>Warning: {warningLevel} cm</span>
+              <span style={{ color: '#ef4444' }}>Danger: {dangerLevel} cm</span>
             </div>
           </div>
 
@@ -204,6 +219,13 @@ export default function StationDetailModal({ location, isOpen, onClose, onTrigge
           </button>
         </div>
       </div>
+
+      <RiskFingerprintModal
+        isOpen={fingerprintOpen}
+        onClose={() => setFingerprintOpen(false)}
+        location={location}
+      />
     </div>
   );
 }
+

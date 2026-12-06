@@ -5,8 +5,11 @@ import {
   TrendingUp,
   CheckCircle2,
   Clock,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useVisibilityPause } from '../hooks/useVisibilityPause';
 
 const PREDEFINED_SCENARIOS = [
   {
@@ -76,9 +79,13 @@ export default function WhatIfSimulatorView({
   const [drainageBlockage, setDrainageBlockage] = useState(45);
   const [initialWaterLevel, setInitialWaterLevel] = useState(2.4);
 
-  // Simulation Results
+  // Simulation Results & Timeline Playback
   const [simResults, setSimResults] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [timelineIdx, setTimelineIdx] = useState(0);
+  const [isPlayingTimeline, setIsPlayingTimeline] = useState(false);
+  const [playSpeed, setPlaySpeed] = useState(1);
+  const { isVisible } = useVisibilityPause();
 
   // Auto-run simulation on parameter adjustment
   useEffect(() => {
@@ -94,6 +101,7 @@ export default function WhatIfSimulatorView({
         });
         if (active) {
           setSimResults(res);
+          setTimelineIdx(0);
           setLoading(false);
           onSyncWithDigitalTwin(rainfallRate);
         }
@@ -106,12 +114,29 @@ export default function WhatIfSimulatorView({
     return () => { active = false; };
   }, [rainfallRate, rainfallDuration, drainageBlockage, initialWaterLevel]);
 
+  const timeline = simResults?.timeline || [];
+
+  useEffect(() => {
+    if (!isPlayingTimeline || !isVisible || timeline.length <= 1) return undefined;
+    const interval = setInterval(() => {
+      setTimelineIdx((prev) => {
+        if (prev + 1 >= timeline.length) {
+          setIsPlayingTimeline(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, Math.round(900 / playSpeed));
+    return () => clearInterval(interval);
+  }, [isPlayingTimeline, isVisible, playSpeed, timeline.length]);
+
   const applyPredefinedScenario = (sc) => {
     setSelectedScenarioId(sc.id);
     setRainfallRate(sc.rain);
     setRainfallDuration(sc.duration);
     setDrainageBlockage(sc.blockage);
     setInitialWaterLevel(sc.water_level);
+    setIsPlayingTimeline(false);
   };
 
   const getRiskBadgeColor = (category) => {
@@ -122,6 +147,15 @@ export default function WhatIfSimulatorView({
       default: return { background: 'var(--risk-low-bg)', borderColor: 'var(--risk-low)', color: 'var(--risk-low)' };
     }
   };
+
+  const baselineStep = timeline[0] || {
+    hour: 0,
+    rainfall_rate_mmh: rainfallRate,
+    inundation_depth_cm: 0,
+    risk_score: 0,
+  };
+  const activeStep = timeline[Math.min(timelineIdx, Math.max(0, timeline.length - 1))] || baselineStep;
+  const zoneRadius = Math.min(44, 10 + Math.sqrt(Math.max(0, activeStep.inundation_depth_cm || 0)) * 4.2);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -171,7 +205,7 @@ export default function WhatIfSimulatorView({
               <div
                 key={sc.id}
                 onClick={() => applyPredefinedScenario(sc)}
-                className="glass-panel"
+                className="glass-panel interactive-card-lift"
                 style={{
                   background: isSelected ? 'var(--accent-soft)' : 'var(--glass-bg)',
                   border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--glass-border)',
@@ -341,52 +375,174 @@ export default function WhatIfSimulatorView({
                     </div>
                   ))
                 ) : (
-                  <div style={{ color: 'var(--risk-low)', fontSize: '0.75rem', fontWeight: '600' }}>✓ All major arterials predicted clear.</div>
+                  <div style={{ color: 'var(--risk-low)', fontSize: '0.75rem', fontWeight: '600' }}>All major arterials predicted clear.</div>
                 )}
               </div>
             </div>
           </div>
 
           <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontStyle: 'italic', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
-            * Academic illustrative model: Inundation depths are parameterized mathematical estimations.
+            * Academic illustrative model (SIMULATED): Inundation depths are parameterized mathematical estimations.
           </div>
         </div>
       </div>
 
-      {/* Risk Progression Timeline Chart */}
-      {simResults?.timeline && (
-        <div className="glass-panel" style={{ padding: '20px' }}>
-          <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Clock size={18} style={{ color: 'var(--accent-text)' }} /> 6-Hour Predictive Inundation Timeline
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
-            {simResults.timeline.map((step) => (
-              <div key={step.hour} className="glass-card" style={{ padding: '12px', textAlign: 'center' }}>
-                <div className="tabular-nums" style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--accent-text)', marginBottom: '4px' }}>
-                  +{step.hour}h 00m
-                </div>
-                <div className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  Rain: {step.rainfall_rate_mmh} mm/h
-                </div>
-                <div
-                  className="tabular-nums"
-                  style={{
-                    fontSize: '0.95rem',
-                    fontWeight: '800',
-                    color: step.inundation_depth_cm > 40 ? 'var(--risk-critical)' : step.inundation_depth_cm > 10 ? 'var(--risk-high)' : 'var(--risk-low)',
-                    margin: '4px 0',
-                  }}
+      {/* Interactive Flood Timeline Playback + Flood-Zone Expansion + Before/After Comparison */}
+      {timeline.length > 0 && (
+        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Clock size={18} style={{ color: 'var(--accent-text)' }} />
+                <span>6-Hour Predictive Inundation Timeline Playback</span>
+                <span style={{ fontSize: '0.66rem', fontWeight: '800', padding: '2px 7px', borderRadius: '5px', background: 'var(--accent-soft)', color: 'var(--accent-text)', border: '1px solid var(--glass-accent-border)' }}>
+                  SIMULATED
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (timelineIdx >= timeline.length - 1) setTimelineIdx(0);
+                  setIsPlayingTimeline((p) => !p);
+                }}
+                className="glass-btn-primary"
+                style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+              >
+                {isPlayingTimeline ? <Pause size={13} /> : <Play size={13} />}
+                <span>{isPlayingTimeline ? 'Pause' : 'Play Timeline'}</span>
+              </button>
+
+              {[0.5, 1, 2].map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => setPlaySpeed(spd)}
+                  className={playSpeed === spd ? 'glass-btn-primary' : 'glass-btn-secondary'}
+                  style={{ padding: '4px 8px', fontSize: '0.7rem' }}
                 >
-                  {step.inundation_depth_cm} cm
+                  {spd}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Scrubber & Expanding Zone Visualizer + Before vs After */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 130px) 1fr', gap: '16px', alignItems: 'center' }}>
+            {/* Flood Zone Expansion Footprint SVG */}
+            <div className="glass-card" style={{ padding: '10px', textAlign: 'center' }}>
+              <svg width="104" height="104" viewBox="0 0 104 104" style={{ margin: '0 auto', display: 'block' }} aria-label="Simulated flood spread footprint">
+                <circle cx="52" cy="52" r="46" fill="none" stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                <circle cx="52" cy="52" r="28" fill="none" stroke="var(--border-subtle)" strokeDasharray="2 3" />
+                <circle
+                  cx="52"
+                  cy="52"
+                  r={zoneRadius}
+                  fill={activeStep.inundation_depth_cm > 40 ? 'rgba(239,68,68,0.34)' : 'rgba(14,165,233,0.32)'}
+                  stroke={activeStep.inundation_depth_cm > 40 ? '#ef4444' : 'var(--accent-primary)'}
+                  strokeWidth="2"
+                  style={{ transition: 'r 0.45s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                />
+                <circle cx="52" cy="52" r="4" fill="var(--accent-primary)" />
+              </svg>
+              <div className="tabular-nums" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Spread at +{activeStep.hour}h
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <span className="tabular-nums" style={{ fontSize: '0.76rem', fontWeight: '800', color: 'var(--accent-text)', minWidth: '64px' }}>
+                  Hour +{activeStep.hour}h
+                </span>
+                <input
+                  type="range"
+                  aria-label="Scrub flood scenario timeline"
+                  min="0"
+                  max={Math.max(0, timeline.length - 1)}
+                  step="1"
+                  value={timelineIdx}
+                  onChange={(e) => {
+                    setIsPlayingTimeline(false);
+                    setTimelineIdx(Number(e.target.value));
+                  }}
+                  style={{ flex: 1, accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+              </div>
+
+              {/* Before vs After Comparison */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+                <div className="glass-card" style={{ padding: '10px 12px' }}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: '700', color: 'var(--text-muted)' }}>BEFORE (+0h BASELINE)</div>
+                  <div className="tabular-nums" style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '2px' }}>
+                    {baselineStep.inundation_depth_cm} cm · Risk {baselineStep.risk_score}
+                  </div>
                 </div>
-                <div className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
-                  Risk: {step.risk_score}
+                <div className="glass-card" style={{ padding: '10px 12px', borderColor: 'var(--glass-accent-border)' }}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: '700', color: 'var(--accent-text)' }}>AFTER (+{activeStep.hour}h SIMULATED)</div>
+                  <div className="tabular-nums" style={{ fontSize: '0.96rem', fontWeight: '800', color: activeStep.inundation_depth_cm > 40 ? 'var(--risk-critical)' : 'var(--risk-high)', marginTop: '2px' }}>
+                    {activeStep.inundation_depth_cm} cm · Risk {activeStep.risk_score}
+                  </div>
+                </div>
+                <div className="glass-card" style={{ padding: '10px 12px' }}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: '700', color: 'var(--text-muted)' }}>NET SURGE DELTA</div>
+                  <div className="tabular-nums" style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--risk-moderate)', marginTop: '2px' }}>
+                    +{(Number(activeStep.inundation_depth_cm) - Number(baselineStep.inundation_depth_cm)).toFixed(1)} cm
+                  </div>
                 </div>
               </div>
-            ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+            {timeline.map((step, idx) => {
+              const isCurrent = idx === timelineIdx;
+              return (
+                <div
+                  key={step.hour}
+                  onClick={() => {
+                    setIsPlayingTimeline(false);
+                    setTimelineIdx(idx);
+                  }}
+                  className="glass-card interactive-card-lift"
+                  style={{
+                    padding: '12px',
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    borderColor: isCurrent ? 'var(--accent-primary)' : undefined,
+                    background: isCurrent ? 'var(--accent-soft)' : undefined,
+                    boxShadow: isCurrent ? '0 0 14px var(--accent-glow)' : undefined,
+                  }}
+                >
+                  <div className="tabular-nums" style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--accent-text)', marginBottom: '4px' }}>
+                    +{step.hour}h 00m
+                  </div>
+                  <div className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Rain: {step.rainfall_rate_mmh} mm/h
+                  </div>
+                  <div
+                    className="tabular-nums"
+                    style={{
+                      fontSize: '0.95rem',
+                      fontWeight: '800',
+                      color: step.inundation_depth_cm > 40 ? 'var(--risk-critical)' : step.inundation_depth_cm > 10 ? 'var(--risk-high)' : 'var(--risk-low)',
+                      margin: '4px 0',
+                    }}
+                  >
+                    {step.inundation_depth_cm} cm
+                  </div>
+                  <div className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                    Risk: {step.risk_score}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
     </div>
   );
 }
+

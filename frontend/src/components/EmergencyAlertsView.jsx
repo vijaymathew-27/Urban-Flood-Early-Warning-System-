@@ -18,6 +18,12 @@ import {
   Megaphone,
   Users,
   X,
+  ChevronDown,
+  ChevronUp,
+  Activity,
+  Droplets,
+  CloudRain,
+  Radio,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -143,6 +149,8 @@ export default function EmergencyAlertsView({
 
   // Admin Broadcast Composer & Subscriber Review State
   const [adminSubscribers, setAdminSubscribers] = useState([]);
+  const [communityReports, setCommunityReports] = useState([]);
+  const [expandedCommandAlertId, setExpandedCommandAlertId] = useState(null);
   const [broadcastStationId, setBroadcastStationId] = useState(locations[0]?.id || '');
   const [broadcastLocationName, setBroadcastLocationName] = useState(
     locations[0]?.name || 'Central Railway Underpass'
@@ -156,8 +164,16 @@ export default function EmergencyAlertsView({
   const loadSubscribersForAdmin = useCallback(async () => {
     if (!effectiveAdmin) return;
     try {
-      const res = await api.getAdminSubscribers();
-      setAdminSubscribers(res?.subscribers || []);
+      const [subRes, repRes] = await Promise.allSettled([
+        api.getAdminSubscribers(),
+        api.getCommunityReportsScoped('all', ''),
+      ]);
+      if (subRes.status === 'fulfilled') {
+        setAdminSubscribers(subRes.value?.subscribers || []);
+      }
+      if (repRes.status === 'fulfilled' && Array.isArray(repRes.value)) {
+        setCommunityReports(repRes.value);
+      }
     } catch {
       // Non-blocking
     }
@@ -166,6 +182,36 @@ export default function EmergencyAlertsView({
   useEffect(() => {
     loadSubscribersForAdmin();
   }, [loadSubscribersForAdmin]);
+
+  const matchStationForAlert = useCallback(
+    (alert) => {
+      if (!alert || !locations?.length) return null;
+      return (
+        locations.find(
+          (l) =>
+            (alert.stationId && String(l.id) === String(alert.stationId)) ||
+            (alert.locationName &&
+              l.name?.toLowerCase().includes(alert.locationName.toLowerCase()))
+        ) || null
+      );
+    },
+    [locations]
+  );
+
+  const matchReportsForAlert = useCallback(
+    (alert) => {
+      if (!alert || !communityReports.length) return [];
+      const needle = String(alert.locationName || '').toLowerCase();
+      return communityReports
+        .filter((r) => {
+          const rLoc = String(r.location_name || '').toLowerCase();
+          const rTitle = String(r.title || '').toLowerCase();
+          return needle && (rLoc.includes(needle) || needle.includes(rLoc) || rTitle.includes(needle));
+        })
+        .slice(0, 3);
+    },
+    [communityReports]
+  );
 
   useEffect(() => {
     if (!broadcastStationId && locations.length > 0) {
@@ -941,6 +987,12 @@ export default function EmergencyAlertsView({
             {pendingAlerts.map((alert) => {
               const smsBadge = getSmsStatusBadge(alert.smsStatus);
               const isBusy = busyAlertId === alert.id;
+              const isExpanded = expandedCommandAlertId === alert.id;
+              const matchedStation = matchStationForAlert(alert);
+              const matchedReports = matchReportsForAlert(alert);
+              const verifiedOptInCount = adminSubscribers.filter(
+                (s) => s.verified && s.enabled && s.consentGiven
+              ).length;
               const maskedDisplay =
                 subscriber?.maskedPhone ||
                 alert.maskedRecipient ||
@@ -949,10 +1001,10 @@ export default function EmergencyAlertsView({
               return (
                 <article
                   key={alert.id}
-                  className="glass-panel"
+                  className={`glass-panel ${isExpanded ? 'emergency-command-glow' : 'interactive-card-lift'}`}
                   style={{
                     padding: '20px',
-                    borderColor: 'rgba(239, 68, 68, 0.5)',
+                    borderColor: isExpanded ? 'rgba(239, 68, 68, 0.78)' : 'rgba(239, 68, 68, 0.5)',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
@@ -967,7 +1019,7 @@ export default function EmergencyAlertsView({
                           CRITICAL FLOOD CONDITION DETECTED
                         </span>
                       </div>
-                      <span className="badge-risk CRITICAL" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      <span className="badge-risk CRITICAL badge-pulse-alert" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                         CRITICAL
                       </span>
                     </div>
@@ -1014,23 +1066,107 @@ export default function EmergencyAlertsView({
                         </span>
                       </div>
                     </div>
+
+                    {/* Expandable Critical Incident Command Drawer */}
+                    {isExpanded && (
+                      <div
+                        className="glass-card fade-slide-enter"
+                        style={{
+                          marginTop: '12px',
+                          padding: '12px 14px',
+                          borderColor: 'rgba(239, 68, 68, 0.4)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontWeight: '900', color: 'var(--accent-text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Radio size={13} /> INCIDENT COMMAND TELEMETRY
+                          </span>
+                          <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                            ID: {String(alert.id).slice(0, 12)}
+                          </span>
+                        </div>
+
+                        {matchedStation ? (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                            <div style={{ padding: '7px 9px', borderRadius: '7px', background: 'var(--glass-bg-subtle)' }}>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Water Level</div>
+                              <div className="tabular-nums" style={{ fontWeight: '800', color: 'var(--risk-critical)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <Droplets size={11} />
+                                {matchedStation.current_water_level_cm ?? '—'} / {matchedStation.danger_water_level_cm ?? '—'} cm
+                              </div>
+                            </div>
+                            <div style={{ padding: '7px 9px', borderRadius: '7px', background: 'var(--glass-bg-subtle)' }}>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Rainfall Rate</div>
+                              <div className="tabular-nums" style={{ fontWeight: '800', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CloudRain size={11} />
+                                {matchedStation.current_rainfall_rate_mm_h ?? '—'} mm/h
+                              </div>
+                            </div>
+                            <div style={{ padding: '7px 9px', borderRadius: '7px', background: 'var(--glass-bg-subtle)' }}>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Live Score</div>
+                              <div className="tabular-nums" style={{ fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <Activity size={11} />
+                                {Math.round(matchedStation.current_risk_score ?? alert.riskScore ?? 0)}/100
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            Live hydrological station record unavailable for exact match; alert triggered from ingested risk event.
+                          </div>
+                        )}
+
+                        <div style={{ padding: '8px 10px', borderRadius: '7px', background: 'var(--glass-bg-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                          <span style={{ color: 'var(--text-secondary)' }}>
+                            Eligible Opted-In SMS Subscribers: <strong className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{verifiedOptInCount}</strong>
+                          </span>
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                            Gateway: TextBee Manual Approval Gate
+                          </span>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '0.7rem', fontWeight: '800', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                            Nearby Citizen Reports ({matchedReports.length})
+                          </div>
+                          {matchedReports.length === 0 ? (
+                            <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                              No matching citizen flood reports submitted for {alert.locationName}.
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              {matchedReports.map((rep) => (
+                                <div key={rep.id} style={{ fontSize: '0.71rem', padding: '5px 8px', borderRadius: '6px', background: 'var(--glass-bg-subtle)', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                                  <span style={{ color: 'var(--text-primary)', fontWeight: '600' }}>{rep.title || rep.location_name}</span>
+                                  <span style={{ color: rep.status === 'VERIFIED' ? 'var(--risk-low)' : 'var(--risk-moderate)', fontWeight: '800' }}>{rep.status}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       onClick={() => handleApproveAndSend(alert)}
                       disabled={isBusy}
                       style={{
                         flex: 1,
-                        minWidth: '175px',
+                        minWidth: '160px',
                         background: '#dc2626',
                         color: '#ffffff',
                         border: '1px solid rgba(255, 255, 255, 0.2)',
                         borderRadius: '9px',
-                        padding: '10px 14px',
+                        padding: '10px 12px',
                         fontWeight: '800',
-                        fontSize: '0.78rem',
+                        fontSize: '0.76rem',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -1044,10 +1180,22 @@ export default function EmergencyAlertsView({
 
                     <button
                       type="button"
+                      onClick={() =>
+                        setExpandedCommandAlertId((prev) => (prev === alert.id ? null : alert.id))
+                      }
+                      className="glass-btn-secondary"
+                      style={{ padding: '10px 11px', fontSize: '0.74rem' }}
+                    >
+                      {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      {isExpanded ? 'Hide Command' : 'Command View'}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleDismissAlert(alert)}
                       disabled={isBusy}
                       className="glass-btn-secondary"
-                      style={{ padding: '10px 14px' }}
+                      style={{ padding: '10px 12px' }}
                     >
                       <XCircle size={14} />
                       DISMISS

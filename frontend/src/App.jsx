@@ -68,6 +68,8 @@ const UserDashboardView = lazy(() => import('./components/UserDashboardView'));
 const UserProfileView = lazy(() => import('./components/UserProfileView'));
 const SensorMonitoringView = lazy(() => import('./components/SensorMonitoringView'));
 const SettingsView = lazy(() => import('./components/SettingsView'));
+const FloodRadarPanel = lazy(() => import('./components/FloodRadarPanel'));
+import RiskFingerprintModal from './components/RiskFingerprintModal';
 
 const LEGACY_ADMIN_TAB_MAP = {
   dashboard: 'admin-overview',
@@ -228,6 +230,7 @@ export default function App() {
   const [isSimulationOpen, setIsSimulationOpen] = useState(false);
   const [isMlModelOpen, setIsMlModelOpen] = useState(false);
   const [modalStation, setModalStation] = useState(null);
+  const [fingerprintTarget, setFingerprintTarget] = useState(null);
 
   // Active selection for map and weather telemetry
   const [selectedStation, setSelectedStation] = useState(null);
@@ -1116,8 +1119,16 @@ export default function App() {
                       <LocationTable
                         locations={dashboardData?.locations || []}
                         onSelectLocation={(loc) => setModalStation(loc)}
+                        onExplainRisk={(loc) => setFingerprintTarget({ location: loc })}
                       />
                     </div>
+
+                    <FloodRadarPanel
+                      locations={dashboardData?.locations || []}
+                      selectedLocation={selectedStation}
+                      onSelectLocation={(loc) => setSelectedStation(loc)}
+                      onRunFingerprint={(loc) => setFingerprintTarget({ location: loc })}
+                    />
                   </div>
                 )}
 
@@ -1190,7 +1201,9 @@ export default function App() {
                       </div>
                     </div>
 
-                    {intelligenceSubTab === 'satellite' && <SatelliteIntelligenceView />}
+                    {intelligenceSubTab === 'satellite' && (
+                      <SatelliteIntelligenceView locations={dashboardData?.locations || []} />
+                    )}
                     {intelligenceSubTab === 'hotspots' && (
                       <FloodHotspotsView
                         onSelectHotspot={(item) => {
@@ -1214,7 +1227,10 @@ export default function App() {
                       locations={dashboardData?.locations || []}
                       advisories={publicAdvisories}
                     />
-                    <EmergencyAssistanceView selectedLocation={selectedStation} />
+                    <EmergencyAssistanceView
+                      selectedLocation={selectedStation}
+                      locations={dashboardData?.locations || []}
+                    />
                   </div>
                 )}
 
@@ -1280,6 +1296,7 @@ export default function App() {
                       <LocationTable
                         locations={dashboardData?.locations || []}
                         onSelectLocation={(loc) => setModalStation(loc)}
+                        onExplainRisk={(loc) => setFingerprintTarget({ location: loc })}
                       />
                     </div>
 
@@ -1288,12 +1305,20 @@ export default function App() {
                       selectedLocation={selectedStation}
                       onSelectLocation={(loc) => setSelectedStation(loc)}
                       onOpenStationDetail={(loc) => setModalStation(loc)}
+                      onExplainRisk={(loc) => setFingerprintTarget({ location: loc })}
                       onOpenSimulation={() => setIsSimulationOpen(true)}
                       onSyncWeather={handleSyncWeather}
                       isSyncingWeather={isSyncingWeather}
                       lastUpdated={dashboardData?.last_updated_human}
                       dashboardSummary={dashboardData}
                       canSimulate={true}
+                    />
+
+                    <FloodRadarPanel
+                      locations={dashboardData?.locations || []}
+                      selectedLocation={selectedStation}
+                      onSelectLocation={(loc) => setSelectedStation(loc)}
+                      onRunFingerprint={(loc) => setFingerprintTarget({ location: loc })}
                     />
                   </div>
                 )}
@@ -1304,6 +1329,7 @@ export default function App() {
                     initialTab={mapsInitialTab}
                     onSelectStation={(loc) => setSelectedStation(loc)}
                     onNavigateToTwin={() => navigateToTab('digital-twin')}
+                    onRunFingerprint={(payload) => setFingerprintTarget(payload)}
                   />
                 )}
 
@@ -1318,7 +1344,10 @@ export default function App() {
                       isSimulating={true}
                       onToggleSimulation={() => setIsSimActive(!isSimActive)}
                     />
-                    <EmergencyAssistanceView selectedLocation={selectedStation} />
+                    <EmergencyAssistanceView
+                      selectedLocation={selectedStation}
+                      locations={dashboardData?.locations || []}
+                    />
                   </div>
                 )}
 
@@ -1415,6 +1444,13 @@ export default function App() {
                         canModerate={false}
                       />
                     </div>
+
+                    <FloodRadarPanel
+                      locations={dashboardData?.locations || []}
+                      selectedLocation={selectedStation}
+                      onSelectLocation={(loc) => setSelectedStation(loc)}
+                      onRunFingerprint={(loc) => setFingerprintTarget({ location: loc })}
+                    />
                   </div>
                 )}
 
@@ -1425,6 +1461,7 @@ export default function App() {
                     selectedLocation={selectedStation}
                     onSelectLocation={(loc) => setSelectedStation(loc)}
                     onOpenStationDetail={(loc) => setModalStation(loc)}
+                    onExplainRisk={(loc) => setFingerprintTarget({ location: loc })}
                     onSyncWeather={handleSyncWeather}
                     isSyncingWeather={isSyncingWeather}
                     lastUpdated={dashboardData?.last_updated_human}
@@ -1438,6 +1475,7 @@ export default function App() {
                   <LiveLocationDashboardView
                     initialTab={mapsInitialTab}
                     onSelectStation={(loc) => setSelectedStation(loc)}
+                    onRunFingerprint={(payload) => setFingerprintTarget(payload)}
                   />
                 )}
 
@@ -1529,6 +1567,14 @@ export default function App() {
         onClose={() => setModalStation(null)}
         onTriggerCloudburst={isAdmin ? (id) => handleTriggerCloudburstOnStation(id) : undefined}
         canSimulate={isAdmin}
+      />
+
+      {/* Risk Fingerprint AI & Explainability Modal */}
+      <RiskFingerprintModal
+        isOpen={Boolean(fingerprintTarget)}
+        location={fingerprintTarget?.location || null}
+        assessment={fingerprintTarget?.assessment || null}
+        onClose={() => setFingerprintTarget(null)}
       />
       </div>
     </InteractiveWaterBackground>

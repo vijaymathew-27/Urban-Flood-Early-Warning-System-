@@ -420,7 +420,7 @@ export default function Sidebar({
 
                       {showBadge && (
                         <span
-                          className="tabular-nums"
+                          className={`tabular-nums ${isAlertBadge ? 'badge-pulse-alert' : ''}`}
                           style={{
                             position: isCompact ? 'absolute' : 'static',
                             top: isCompact ? '4px' : undefined,

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import L from 'leaflet';
 import {
   Users,
   Camera,
@@ -10,9 +11,216 @@ import {
   Clock,
   FileText,
   ShieldCheck,
+  X,
+  Maximize2,
+  Map as MapIcon,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+
+function getReportMarkerStyle(report) {
+  const st = String(report.status || 'PENDING').toUpperCase();
+  const sev = String(report.severity || 'MODERATE').toUpperCase();
+  const sevColor =
+    sev === 'CRITICAL'
+      ? '#ef4444'
+      : sev === 'HIGH'
+      ? '#f97316'
+      : sev === 'MODERATE'
+      ? '#f59e0b'
+      : '#10b981';
+
+  if (st === 'VERIFIED') {
+    return {
+      core: '#10b981',
+      ring: sevColor,
+      pulse: sev === 'CRITICAL' || sev === 'HIGH',
+      label: '✓',
+    };
+  }
+  if (st === 'UNDER_REVIEW') {
+    return { core: '#0ea5e9', ring: '#38bdf8', pulse: false, label: '⏳' };
+  }
+  if (st === 'REJECTED') {
+    return { core: '#64748b', ring: '#94a3b8', pulse: false, label: '✕' };
+  }
+  return { core: '#f59e0b', ring: '#fbbf24', pulse: true, label: '!' };
+}
+
+function CommunityFloodActivityMap({ reports = [], selectedReportId, onSelectReport, onInspectPhoto }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layerRef = useRef(null);
+
+  const mappableReports = useMemo(
+    () =>
+      reports.filter(
+        (r) =>
+          Number.isFinite(Number(r.latitude)) &&
+          Number.isFinite(Number(r.longitude)) &&
+          Math.abs(Number(r.latitude)) <= 90 &&
+          Math.abs(Number(r.longitude)) <= 180
+      ),
+    [reports]
+  );
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = L.map(containerRef.current, {
+      center: [12.9716, 77.5946],
+      zoom: 12,
+      zoomControl: true,
+      attributionControl: false,
+    });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      subdomains: 'abc',
+    }).addTo(map);
+    L.control.attribution({ position: 'bottomright' }).addAttribution('&copy; OpenStreetMap').addTo(map);
+    layerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    const onResize = () => map.invalidateSize();
+    window.addEventListener('resize', onResize);
+    const t = setTimeout(() => map.invalidateSize(), 140);
+
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('resize', onResize);
+      map.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+
+    if (mappableReports.length === 0) return;
+
+    const coords = [];
+    mappableReports.forEach((r) => {
+      const lat = Number(r.latitude);
+      const lon = Number(r.longitude);
+      coords.push([lat, lon]);
+      const st = getReportMarkerStyle(r);
+      const isSelected = selectedReportId === r.id;
+
+      const icon = L.divIcon({
+        className: 'community-map-pin',
+        html: `
+          <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+            ${st.pulse ? `<div class="marker-pulse-ring" style="background:${st.ring};width:28px;height:28px;border-radius:50%;position:absolute;opacity:0.45;"></div>` : ''}
+            <div style="position:relative;width:22px;height:22px;border-radius:50%;background:${st.core};border:${isSelected ? '3px solid #ffffff' : `2px solid ${st.ring}`};color:#ffffff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${st.core};">${st.label}</div>
+          </div>
+        `,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+
+      const marker = L.marker([lat, lon], { icon, zIndexOffset: isSelected ? 600 : 100 });
+      marker.on('click', () => {
+        onSelectReport?.(r.id);
+      });
+      marker.bindPopup(
+        `<div style="min-width:170px;font-family:inherit;">
+          <strong style="font-size:12px;">${r.title || r.location_name}</strong><br/>
+          <span style="font-size:11px;color:#64748b;">${r.location_name}</span><br/>
+          <span style="font-size:11px;">Status: <strong>${r.status}</strong> • ${r.severity} (${r.water_depth_cm} cm)</span>
+        </div>`
+      );
+      marker.addTo(layer);
+    });
+
+    if (coords.length > 0 && !selectedReportId) {
+      const bounds = L.latLngBounds(coords);
+      map.fitBounds(bounds, { padding: [32, 32], maxZoom: 13 });
+    }
+  }, [mappableReports, selectedReportId, onSelectReport]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedReportId) return;
+    const found = mappableReports.find((r) => r.id === selectedReportId);
+    if (found) {
+      map.setView([Number(found.latitude), Number(found.longitude)], Math.max(map.getZoom(), 14), {
+        animate: true,
+      });
+    }
+  }, [selectedReportId, mappableReports]);
+
+  const selectedReport = mappableReports.find((r) => r.id === selectedReportId) || null;
+
+  return (
+    <div className="glass-panel" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800', fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+          <MapIcon size={17} style={{ color: 'var(--accent-text)' }} />
+          Community Flood Activity Map ({mappableReports.length} geo-tagged reports)
+        </div>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} /> Verified
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#f59e0b', display: 'inline-block' }} /> Pending
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#0ea5e9', display: 'inline-block' }} /> Under Review
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#64748b', display: 'inline-block' }} /> Rejected
+          </span>
+        </div>
+      </div>
+
+      <div style={{ position: 'relative', height: '270px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+        <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+        {mappableReports.length === 0 && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.55)', color: '#e2e8f0', fontSize: '0.8rem', fontWeight: '700', pointerEvents: 'none' }}>
+            No geo-tagged community reports match the current filter.
+          </div>
+        )}
+      </div>
+
+      {selectedReport && (
+        <div className="glass-card fade-slide-enter" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', borderColor: 'var(--accent-primary)' }}>
+          <div>
+            <div style={{ fontSize: '0.82rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+              {selectedReport.title || selectedReport.location_name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              {selectedReport.location_name} • {selectedReport.severity} • {selectedReport.water_depth_cm} cm depth • {selectedReport.status}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {selectedReport.photo_url && (
+              <button
+                type="button"
+                onClick={() => onInspectPhoto?.(selectedReport)}
+                className="glass-btn-primary"
+                style={{ padding: '5px 10px', fontSize: '0.72rem' }}
+              >
+                <Maximize2 size={12} /> View Photo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSelectReport?.(null)}
+              className="glass-btn-secondary"
+              style={{ padding: '5px 9px', fontSize: '0.72rem' }}
+            >
+              Clear Pin
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function compressImageToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -56,6 +264,8 @@ export default function CommunityReportsView({ mode = 'admin' }) {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [adminNotesMap, setAdminNotesMap] = useState({});
+  const [selectedReportId, setSelectedReportId] = useState(null);
+  const [previewReport, setPreviewReport] = useState(null);
 
   useEffect(() => {
     setUserFeedScope(mode === 'my-reports' ? 'mine' : canModerate ? 'all' : 'public');
@@ -274,6 +484,13 @@ export default function CommunityReportsView({ mode = 'admin' }) {
           </button>
         </div>
       )}
+
+      <CommunityFloodActivityMap
+        reports={reports}
+        selectedReportId={selectedReportId}
+        onSelectReport={(id) => setSelectedReportId(id)}
+        onInspectPhoto={(rep) => setPreviewReport(rep)}
+      />
 
       <div style={{ display: 'grid', gridTemplateColumns: showSubmitForm ? 'repeat(auto-fit, minmax(330px, 1fr))' : '1fr', gap: '20px' }}>
         {/* Submit Report Form (User Report Flooding) */}
@@ -518,8 +735,21 @@ export default function CommunityReportsView({ mode = 'admin' }) {
             ) : (
               reports.map((r) => {
                 const badge = getStatusBadge(r.status);
+                const isSelected = selectedReportId === r.id;
                 return (
-                  <div key={r.id} className="glass-card" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div
+                    key={r.id}
+                    onClick={() => setSelectedReportId(r.id)}
+                    className={`glass-card interactive-card-lift`}
+                    style={{
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      cursor: 'pointer',
+                      borderColor: isSelected ? 'var(--accent-primary)' : undefined,
+                    }}
+                  >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                       <div>
                         <div style={{ fontWeight: '800', color: 'var(--text-primary)', fontSize: '0.88rem' }}>
@@ -551,17 +781,47 @@ export default function CommunityReportsView({ mode = 'admin' }) {
                     </div>
 
                     {r.photo_url && (
-                      <img
-                        src={r.photo_url}
-                        alt={`Flood evidence at ${r.location_name}`}
-                        style={{
-                          maxWidth: '280px',
-                          maxHeight: '160px',
-                          objectFit: 'cover',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      />
+                      <div style={{ position: 'relative', display: 'inline-block', maxWidth: '280px' }}>
+                        <img
+                          src={r.photo_url}
+                          alt={`Flood evidence at ${r.location_name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewReport(r);
+                          }}
+                          style={{
+                            maxWidth: '280px',
+                            maxHeight: '160px',
+                            objectFit: 'cover',
+                            borderRadius: '8px',
+                            border: '1px solid var(--border-subtle)',
+                            cursor: 'zoom-in',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewReport(r);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            bottom: '8px',
+                            right: '8px',
+                            background: 'rgba(15, 23, 42, 0.85)',
+                            color: '#ffffff',
+                            borderRadius: '6px',
+                            padding: '4px 8px',
+                            fontSize: '0.68rem',
+                            fontWeight: '700',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Maximize2 size={11} /> Inspect Photo
+                        </button>
+                      </div>
                     )}
 
                     <div className="tabular-nums" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
@@ -642,6 +902,54 @@ export default function CommunityReportsView({ mode = 'admin' }) {
           </div>
         </div>
       </div>
+
+      {/* Evidence Photo Lightbox Modal */}
+      {previewReport && previewReport.photo_url && (
+        <div
+          className="modal-overlay"
+          onClick={() => setPreviewReport(null)}
+        >
+          <div
+            className="modal-content fade-slide-enter"
+            style={{ maxWidth: '680px', width: '92%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Camera size={18} style={{ color: 'var(--accent-text)' }} />
+                <span>{previewReport.title || previewReport.location_name}</span>
+              </div>
+              <button type="button" onClick={() => setPreviewReport(null)} style={{ color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <img
+                src={previewReport.photo_url}
+                alt={`Flood evidence at ${previewReport.location_name}`}
+                style={{
+                  width: '100%',
+                  maxHeight: '420px',
+                  objectFit: 'contain',
+                  borderRadius: '10px',
+                  background: 'rgba(15, 23, 42, 0.7)',
+                }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                <span>
+                  <strong>Location:</strong> {previewReport.location_name} ({Number(previewReport.latitude).toFixed(4)}, {Number(previewReport.longitude).toFixed(4)})
+                </span>
+                <span>
+                  <strong>Severity:</strong> {previewReport.severity} • <strong>Depth:</strong> {previewReport.water_depth_cm} cm • <strong>Status:</strong> {previewReport.status}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)' }}>
+                {previewReport.description}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

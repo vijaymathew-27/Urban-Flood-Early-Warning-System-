@@ -63,6 +63,7 @@ export default function TrendCharts({ trends = [] }) {
 
           {/* Water level polyline */}
           <polyline
+            className="chart-draw-path"
             fill="none"
             stroke="#38bdf8"
             strokeWidth="2.5"
@@ -71,6 +72,7 @@ export default function TrendCharts({ trends = [] }) {
 
           {/* Rainfall polyline */}
           <polyline
+            className="chart-draw-path"
             fill="none"
             stroke="#f59e0b"
             strokeWidth="2"
